@@ -11,8 +11,8 @@ for (const [width, height] of sizes) {
     const measure = () => page.evaluate(() => {
       const panel = document.querySelector('.tools-panel').getBoundingClientRect();
       const timeline = document.querySelector('.timeline-panel').getBoundingClientRect();
-      // Hand is the last tool in the column.
-      const last = document.getElementById('tool-hand').getBoundingClientRect();
+      // Behind is the last button in the column.
+      const last = document.getElementById('tool-behind').getBoundingClientRect();
       return { insidePanel: last.bottom <= panel.bottom + 0.5, clearOfTimeline: last.bottom <= timeline.top, height: Math.round(last.height) };
     });
 

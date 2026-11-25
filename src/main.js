@@ -663,7 +663,8 @@ function tidyStroke(raw) {
             // timeline. Step down to smaller buttons until the last tool fits.
             fitToolsPanel() {
                 const panel = document.querySelector('.tools-panel');
-                const last = document.getElementById('tool-hand');
+                // Behind is the last button in the column.
+                const last = document.getElementById('tool-behind');
                 const timeline = document.querySelector('.timeline-panel');
                 if (!panel || !last) return;
                 // The panel's stylesheet bottom can reach behind the timeline at some
