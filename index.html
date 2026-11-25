@@ -594,18 +594,13 @@
 
         .color-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
         .swatch { width: 100%; aspect-ratio: 1; border-radius: 6px; cursor: pointer; border: 2px solid transparent; transition: transform 0.1s; box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.45); }
-        .bg-color-row { position: relative; display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 10px; border: 1px solid var(--border-panel); border-radius: 8px; color: var(--text-main); font-size: .82rem; cursor: pointer; }
-        .bg-color-row:hover { background: var(--btn-hover); }
-        .bg-color-row:focus-within { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
-        .bg-color-swatch { width: 20px; height: 20px; flex: 0 0 20px; border-radius: 5px; background: #ffffff; box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.5); }
-        .bg-color-row input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
         .props-panel[data-mode="other"] .brush-preview { display: none; }
         .smudge-settings { display: none; grid-template-columns: minmax(0, 1fr); gap: 8px; }
         .props-panel.smudging .smudge-settings { display: grid; }
         .props-panel.smudging .colour-group { display: none; }
         .smudge-hint { margin: 0; font-size: 0.75rem; line-height: 1.4; color: var(--text-muted); }
         /* Motion: the panel shows the path's settings instead of the brush. */
-        .props-panel[data-mode="motion"] > .prop-group:not(.layer-group):not(.motion-settings):not(#onion-settings) { display: none; }
+        .props-panel[data-mode="motion"] > .prop-group:not(.motion-settings):not(#onion-settings) { display: none; }
         .props-panel:not([data-mode="motion"]) .motion-settings { display: none; }
         .motion-body { display: grid; gap: 8px; }
         .motion-settings:not(.is-ready) .motion-body, .motion-settings.is-ready .motion-empty { display: none; }
@@ -1087,10 +1082,8 @@
             .props-panel .prop-hint { display: none; }
             .props-panel .brush-preview,
             .props-panel .color-grid,
-            .props-panel #bg-color-picker,
             .props-panel .inspector-context { display: none !important; }
             .props-panel .layer-switch { width: 190px; }
-            .props-panel .layer-group { flex-direction: row; align-items: center; }
             .props-panel .layer-tool { flex: 0 0 36px; height: 36px; padding: 0; }
             .props-panel .layer-tool span { display: none; }
             .props-panel .slider-row { width: 155px; }
@@ -1311,12 +1304,13 @@
     <div id="whats-new-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="whats-new-title" aria-hidden="true" tabindex="-1">
         <div class="modal-box whats-new-box" role="document">
             <div class="modal-title" id="whats-new-title">What’s new in SketchMotion</div>
-            <p class="whats-new-date">Updated 6 November 2026</p>
+            <p class="whats-new-date">Updated 25 November 2026</p>
             <h3 class="whats-new-heading">New</h3>
             <ul class="whats-new-list">
+                <li><i class="fas fa-layer-group" aria-hidden="true"></i><div><strong>Behind</strong>The Foreground and Background switch is now one <b>Behind</b> button, at the bottom of the tools. Turn it on to draw the background, behind the moving things. New frames start with the same background, so it carries on. For a background colour, turn on Behind and use Fill.</div></li>
                 <li><i class="fas fa-hand-point-up" aria-hidden="true"></i><div><strong>Smudge</strong>A new brush for blending colours. Choose <b>Smudge</b> under Brushes, or press <kbd>S</kbd>, then drag from one colour into another. <b>Carry</b> sets how far the colour is dragged, and <b>Softness</b> how soft the edges are.</div></li>
                 <li><i class="fas fa-circle-dot" aria-hidden="true"></i><div><strong>Change brush size quickly</strong>Hold <kbd>Shift</kbd> and scroll over the canvas to make the brush bigger or smaller, or press <kbd>[</kbd> and <kbd>]</kbd>. It works for the eraser and shapes too.</div></li>
-                <li><i class="fas fa-sliders" aria-hidden="true"></i><div><strong>A tidier settings panel</strong>Layer, Brush and Colour have more room between them, so each is easy to spot. Background colour is now under Layer, and <b>More colours</b>, under the swatches, picks any colour you like. The ring on the swatches now moves to the colour you pick.</div></li>
+                <li><i class="fas fa-sliders" aria-hidden="true"></i><div><strong>A tidier settings panel</strong>Brush and Colour have more room between them, so each is easy to spot. <b>More colours</b>, under the swatches, picks any colour you like. The ring on the swatches now moves to the colour you pick.</div></li>
                 <li><i class="fas fa-shapes" aria-hidden="true"></i><div><strong>Hold to tidy a shape</strong>At the end of a brush line, hold still for a moment. A wobbly line becomes straight, as before, and now curves, zigzags, circles, ovals, triangles, squares and rectangles get tidied too. Keep holding and move to resize it. Not what you meant? <kbd>Ctrl</kbd>+<kbd>Z</kbd> gets your own line back.</div></li>
                 <li><i class="fas fa-bezier-curve" aria-hidden="true"></i><div><strong>Smoother curves</strong>Curves drawn quickly with the brush stay round, instead of showing straight pieces. Drawings you’ve already made look smoother too.</div></li>
                 <li><i class="fas fa-stream" aria-hidden="true"></i><div><strong>A tidier timeline</strong>Hold is now <b>− ×2 +</b>: ×2 means a frame stays on screen twice as long, and held frames show it on their thumbnail. <b>Onion skin</b> has moved to the timeline, next to the frame counter. Thumbnails are bigger and the same shape as your canvas.</div></li>
@@ -1402,7 +1396,7 @@
                 <p class="background-image-hint" id="background-image-hint">Behind your drawings on every frame.</p>
                 <p id="background-image-error" role="alert" hidden></p>
             </div>
-            <p class="project-note">Background colour is in the drawing panel, because each frame can have its own.</p>
+            <p class="project-note">For a background colour, turn on <b>Behind</b> in the tools and use Fill.</p>
             <label class="project-section" for="project-fps">Speed</label>
             <div class="project-speed">
                 <input type="range" id="project-fps" min="1" max="24" value="12" oninput="app.syncProjectSpeed(this.value)">
@@ -1521,27 +1515,15 @@
             <i class="fas fa-hand-paper"></i>
         </button>
 
+        <div class="divider"></div>
+        <button type="button" class="tool-btn" id="tool-behind" onclick="app.toggleBehind()" aria-pressed="false" aria-label="Behind: draw the background" title="Behind: draw the background, behind the moving things. New frames carry it on.">
+            <i class="fas fa-layer-group"></i>
+        </button>
+
         <div style="flex:1"></div>
     </div>
 
     <div class="glass-panel props-panel">
-        <div class="prop-group layer-group">
-            <div class="prop-label">Layer</div>
-            <div class="layer-switch">
-                <button type="button" class="layer-option active" id="layer-ink" onclick="app.setLayer('ink')" aria-pressed="true" title="Foreground: drawn fresh on each frame (animate here)">Foreground</button>
-                <button type="button" class="layer-option" id="layer-paper" onclick="app.setLayer('paper')" aria-pressed="false" title="Background: behind the foreground on this frame (Duplicate a frame to keep it)">Background</button>
-            </div>
-            <div class="layer-tools" role="group" aria-label="Background layer">
-                <button type="button" class="layer-tool" id="bg-lock" onclick="app.toggleBackgroundLock()" aria-pressed="false" aria-label="Lock background" title="Lock the background so it can't be drawn on, erased or moved"><i class="fas fa-lock" aria-hidden="true"></i><span>Lock</span></button>
-                <button type="button" class="layer-tool" id="bg-hide" onclick="app.toggleBackgroundHidden()" aria-pressed="false" aria-label="Hide background" title="Hide the background while you draw. It still exports."><i class="fas fa-eye-slash" aria-hidden="true"></i><span>Hide</span></button>
-            </div>
-            <label class="bg-color-row" id="bg-color-picker" title="Background colour of this frame">
-                <span class="bg-color-swatch" id="bg-color-swatch"></span>
-                <span id="bg-color-label">Background colour</span>
-                <input type="color" id="bg-color-input" aria-label="Frame background colour" value="#ffffff" oninput="app.updateBgColor(this.value)">
-            </label>
-        </div>
-
         <div class="prop-group motion-settings" id="motion-settings">
             <div class="prop-label">Motion</div>
             <p class="motion-empty" id="motion-empty">Click an object on the canvas to animate it.</p>

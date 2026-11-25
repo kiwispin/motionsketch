@@ -63,7 +63,6 @@ test('Truck starts one key, previews outside the span, and adds endpoint/interme
   // The settings panel shows Motion's settings instead of the brush.
   await expect(page.locator('#motion-settings')).toBeVisible();
   await expect(page.locator('#brush-size')).toBeHidden();
-  await expect(page.locator('#layer-ink')).toBeVisible();
   await expect(page.locator('#motion-key-action')).toBeVisible();
   await page.locator('#motion-key-action').click();
   await expect.poll(() => page.evaluate(() => ({

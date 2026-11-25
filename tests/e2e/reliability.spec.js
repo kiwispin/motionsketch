@@ -99,8 +99,8 @@ test('bounds extreme canvas settings to a safe exportable size', async ({ page }
 
 test('keeps navigation controls separate from undoable artwork', async ({ page }) => {
   await page.getByRole('button', { name: 'Text tool (T)' }).click();
-  await page.getByRole('button', { name: 'Background', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Background', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#tool-behind').click();
+  await expect(page.locator('#tool-behind')).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByRole('button', { name: 'Zoom in' }).click();
   await expect(page.locator('#zoom-disp')).toHaveText('110%');
@@ -122,8 +122,8 @@ test('keeps navigation controls separate from undoable artwork', async ({ page }
 });
 
 test('keeps background artwork per frame and restores it with undo and redo', async ({ page }) => {
-  await page.getByRole('button', { name: 'Background', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Background', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#tool-behind').click();
+  await expect(page.locator('#tool-behind')).toHaveAttribute('aria-pressed', 'true');
 
   await page.evaluate((stroke) => {
     window.app.saveState();
@@ -140,8 +140,8 @@ test('keeps background artwork per frame and restores it with undo and redo', as
     frame: window.app.frameIndex,
     frameStrokes: window.app.frames[1].strokes.length
   }))).toEqual({ frame: 1, frameStrokes: 0 });
-  // New frames start with a blank background; Duplicate is how a background is kept.
-  await expect.poll(backgrounds).toEqual({ frames: 2, paper: [1, 0] });
+  // A new frame carries the background on, as its own copy.
+  await expect.poll(backgrounds).toEqual({ frames: 2, paper: [1, 1] });
 
   await page.getByRole('button', { name: 'Undo' }).click();
   await page.getByRole('button', { name: 'Undo' }).click();
@@ -149,13 +149,13 @@ test('keeps background artwork per frame and restores it with undo and redo', as
 
   await page.getByRole('button', { name: 'Redo' }).click();
   await page.getByRole('button', { name: 'Redo' }).click();
-  await expect.poll(backgrounds).toEqual({ frames: 2, paper: [1, 0] });
+  await expect.poll(backgrounds).toEqual({ frames: 2, paper: [1, 1] });
 
   await page.evaluate(() => window.app.saveStorage());
   await page.waitForTimeout(1_200);
   await page.reload();
   await page.waitForFunction(() => window.app && window.app.frames);
-  await expect.poll(backgrounds).toEqual({ frames: 2, paper: [1, 0] });
+  await expect.poll(backgrounds).toEqual({ frames: 2, paper: [1, 1] });
 });
 
 test('snaps selected-object movement to the grid and undoes cleanly', async ({ page }) => {
@@ -412,7 +412,7 @@ for (const viewport of [
     const measure = () => page.evaluate(() => {
       const panel = document.querySelector('.tools-panel').getBoundingClientRect();
       const props = document.querySelector('.props-panel').getBoundingClientRect();
-      const selectors = ['#tool-select', '#tool-truck', '#brush-wrapper', '#shape-wrapper', '#tool-text', '#tool-eraser', '#tool-bucket', '#tool-hand'];
+      const selectors = ['#tool-select', '#tool-truck', '#brush-wrapper', '#shape-wrapper', '#tool-text', '#tool-eraser', '#tool-bucket', '#tool-hand', '#tool-behind'];
       const boxes = selectors.map((selector) => {
         const box = document.querySelector(selector).getBoundingClientRect();
         return { selector, top: box.top, bottom: box.bottom };
@@ -964,11 +964,6 @@ test('erasing a single-point ball renders the hole so it can be drawn over', asy
   expect(data.insideErase).toEqual([255, 255, 255, 255]);
 });
 
-test('layer buttons carry per-frame foreground/background hints', async ({ page }) => {
-  await expect(page.locator('#layer-ink')).toHaveAttribute('title', /drawn fresh on each frame/);
-  await expect(page.locator('#layer-paper')).toHaveAttribute('title', /on this frame/);
-  await expect(page.locator('#layer-hint')).toHaveCount(0);
-});
 
 test('project name is editable, persisted, and used for the save filename', async ({ page }) => {
   const nameInput = page.locator('#project-name');

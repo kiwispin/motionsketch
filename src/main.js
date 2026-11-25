@@ -13,7 +13,7 @@ const BACKGROUND_IMAGE_MAX_PIXELS = 16_000_000;
 // history stays small.
 const HISTORY_LIMIT = 100;
 // Bump when the What's new notes change, so the dot shows again.
-const WHATS_NEW_VERSION = '2026-11-06';
+const WHATS_NEW_VERSION = '2026-11-25';
 const GUIDE_KEY = 'motionSketchGuide';
 const ONION_BEFORE_TINT = '#2f6bff';
 const ONION_AFTER_TINT = '#19a35b';
@@ -436,8 +436,6 @@ function tidyStroke(raw) {
                 this.frameIndex = 0;
 
                 this.activeLayer = 'ink';
-                this.backgroundLocked = false;
-                this.backgroundHidden = false;
                 this.tool = 'brush';
                 this.brushType = 'brush';
 
@@ -2149,7 +2147,16 @@ function tidyStroke(raw) {
 
             ensureFramesThrough(index) {
                 const target = Math.max(0, Number.parseInt(index, 10) || 0);
-                while (this.frames.length <= target) this.frames.push({ strokes: [], paperStrokes: [], hold: 1 });
+                while (this.frames.length <= target) this.frames.push(this.createFrameAfter(this.frames[this.frames.length - 1]));
+            }
+
+            // A new frame starts with an empty front and its own copy of the
+            // background before it, so the background carries on. Changing it
+            // later only changes that frame.
+            createFrameAfter(frame) {
+                const next = { strokes: [], paperStrokes: this.cloneData(this.getPaperStrokes(frame)), hold: 1 };
+                if (frame?.frameBgColor) next.frameBgColor = frame.frameBgColor;
+                return next;
             }
 
             remapMotionTracksAfterInsert(index, count = 1) {
@@ -2217,11 +2224,11 @@ function tidyStroke(raw) {
 
             startMotion() {
                 if (this.activeLayer !== 'ink') {
-                    this.showExportNotice('Motion works on foreground artwork', true);
+                    this.showExportNotice('Motion moves things in front. Turn off Behind first.', true);
                     return false;
                 }
                 if (!this.selectedObject) {
-                    this.showExportNotice('Select foreground artwork first', true);
+                    this.showExportNotice('Select something to move first', true);
                     return false;
                 }
                 const existing = this.getMotionTrackForSelection();
@@ -3635,7 +3642,7 @@ function tidyStroke(raw) {
                 const sx = Math.floor(pos.x), sy = Math.floor(pos.y);
                 if (sx < 0 || sy < 0 || sx >= W || sy >= H) return null;
                 const frame = this.frames[this.frameIndex];
-                const paper = this.backgroundHidden ? [] : this.getPaperStrokes(frame);
+                const paper = this.getPaperStrokes(frame);
                 const sampleArtwork = (layers, minAlpha = 32) => {
                     const canvas = document.createElement('canvas');
                     canvas.width = W; canvas.height = H;
@@ -3647,7 +3654,9 @@ function tidyStroke(raw) {
                     return covered;
                 };
 
-                const artwork = sampleArtwork([[paper, 'paper'], [frame.strokes, 'ink']]);
+                // With Behind on, only the background shapes the fill, so a
+                // drawing in front can't leave a hole that shows once it moves.
+                const artwork = sampleArtwork(this.activeLayer === 'paper' ? [[paper, 'paper']] : [[paper, 'paper'], [frame.strokes, 'ink']]);
                 if (artwork[sy * W + sx]) return { onLine: true };
                 const gap = 2;
                 const walls = this.dilateMask(artwork, W, H, gap);
@@ -3681,7 +3690,7 @@ function tidyStroke(raw) {
                 }
 
                 const mask = this.dilateMask(region, W, H, gap + 1);
-                // On the Foreground layer the fill is drawn above Background lines,
+                // In front, the fill is drawn above the background's lines,
                 // so it must not grow into their solid core. It may cover their soft
                 // antialiased edge, which would otherwise show as a pale rim.
                 if (this.activeLayer === 'ink' && paper.length) {
@@ -4205,14 +4214,13 @@ function tidyStroke(raw) {
 
                 // FIX 1: Use per-frame background colour if set, falling back to global selectedBgColor
                 const bgColor = this.frames[this.frameIndex].frameBgColor || this.selectedBgColor;
-                this.updateBgColorButton(bgColor);
                 this.currentRenderBgColor = bgColor;
                 bgCtx.fillStyle = bgColor;
                 bgCtx.fillRect(0, 0, this.canvasWidth, this.canvasHeight);
-                if (!this.backgroundHidden) this.drawBackgroundImage(bgCtx);
+                this.drawBackgroundImage(bgCtx);
                 if (this.referenceImage?.complete) { bgCtx.save(); bgCtx.globalAlpha = 0.35; const scale = Math.min(this.canvasWidth / this.referenceImage.width, this.canvasHeight / this.referenceImage.height); const width = this.referenceImage.width * scale, height = this.referenceImage.height * scale; bgCtx.drawImage(this.referenceImage, (this.canvasWidth - width) / 2, (this.canvasHeight - height) / 2, width, height); bgCtx.restore(); }
                 bgCtx.globalAlpha = 1.0;
-                if (!this.backgroundHidden) this.getPaperStrokes().forEach(s => this.drawObject(bgCtx, s, false, 'paper'));
+                this.getPaperStrokes().forEach(s => this.drawObject(bgCtx, s, false, 'paper'));
                 this.currentRenderBgColor = null;
 
                 ctx.globalCompositeOperation = 'source-over';
@@ -4957,13 +4965,6 @@ function tidyStroke(raw) {
                 return luminance > 0.45 ? '#111111' : '#ffffff';
             }
 
-            updateBgColorButton(color) {
-                const swatch = document.getElementById('bg-color-swatch');
-                const input = document.getElementById('bg-color-input');
-                if (swatch) swatch.style.background = color;
-                if (input) input.value = color;
-            }
-
             setTool(t) {
                 if (this.isHandTool) this.setHandTool(false);
                 // Motion's keys and settings are in the panels, so it needs them.
@@ -5049,53 +5050,19 @@ function tidyStroke(raw) {
                 this.updateCursorStyle();
             }
 
+            // 'paper' is the background (Behind on); 'ink' is what's in front.
             setLayer(l) {
-                if (l === 'paper' && (this.backgroundLocked || this.backgroundHidden)) {
-                    this.showExportNotice(this.backgroundLocked
-                        ? 'The background is locked. Unlock it to draw on it.'
-                        : 'The background is hidden. Show it to draw on it.');
-                    return;
-                }
                 this.activeLayer = l;
-                document.getElementById('layer-ink').classList.toggle('active', l === 'ink');
-                document.getElementById('layer-paper').classList.toggle('active', l === 'paper');
-                document.getElementById('layer-ink').setAttribute('aria-pressed', String(l === 'ink'));
-                document.getElementById('layer-paper').setAttribute('aria-pressed', String(l === 'paper'));
+                document.getElementById('tool-behind')?.setAttribute('aria-pressed', String(l === 'paper'));
                 this.selectedObject = null;
                 this.updateInspector();
                 this.renderCanvas();
             }
 
-            // Lock and Hide only change what can be edited and seen here; the
-            // background is still saved, played and exported.
-            toggleBackgroundLock() {
-                this.backgroundLocked = !this.backgroundLocked;
-                if (this.backgroundLocked && this.activeLayer === 'paper') this.setLayer('ink');
-                this.syncBackgroundLayerUI();
-            }
-
-            toggleBackgroundHidden() {
-                this.backgroundHidden = !this.backgroundHidden;
-                if (this.backgroundHidden && this.activeLayer === 'paper') this.setLayer('ink');
-                this.syncBackgroundLayerUI();
-                this.renderCanvas();
-            }
-
-            syncBackgroundLayerUI() {
-                const lock = document.getElementById('bg-lock');
-                const hide = document.getElementById('bg-hide');
-                const paper = document.getElementById('layer-paper');
-                if (lock) {
-                    lock.classList.toggle('active', this.backgroundLocked);
-                    lock.setAttribute('aria-pressed', String(this.backgroundLocked));
-                    lock.querySelector('span').textContent = this.backgroundLocked ? 'Locked' : 'Lock';
-                }
-                if (hide) {
-                    hide.classList.toggle('active', this.backgroundHidden);
-                    hide.setAttribute('aria-pressed', String(this.backgroundHidden));
-                    hide.querySelector('span').textContent = this.backgroundHidden ? 'Hidden' : 'Hide';
-                }
-                paper?.classList.toggle('unavailable', this.backgroundLocked || this.backgroundHidden);
+            // Behind: while it is on, drawing, erasing, filling and selecting all
+            // work on the background, behind the moving things.
+            toggleBehind() {
+                this.setLayer(this.activeLayer === 'paper' ? 'ink' : 'paper');
             }
 
             toggleSnapToGrid() {
@@ -5229,7 +5196,7 @@ function tidyStroke(raw) {
                 panel.classList.toggle('smudging', key === 'smudge');
                 const [toolTitle, toolDescription] = labels[key] || labels.brush;
                 const drawing = !this.isHandTool && ['brush', 'eraser', 'rect', 'circle', 'line'].includes(this.tool);
-                show(toolTitle, `${toolDescription} Active layer: ${this.activeLayer === 'ink' ? 'Foreground' : 'Background'}.`, drawing);
+                show(toolTitle, `${toolDescription}${this.activeLayer === 'paper' ? ' Behind is on, so this draws the background.' : ''}`, drawing);
             }
 
             // The ring on the swatches and the middle of More colours follow
@@ -5264,15 +5231,6 @@ function tidyStroke(raw) {
                     this.saveStorage();
                 }
                 this.updateCursorStyle();
-            }
-
-            updateBgColor(color) {
-                this.clearFrameSelection();
-                this.selectedBgColor = color;
-                this.frames[this.frameIndex].frameBgColor = color;
-                this.renderCanvas();
-                this.updateThumbnails();
-                this.saveStorage();
             }
 
             setColorMode(mode) { }
@@ -5370,8 +5328,9 @@ function tidyStroke(raw) {
                 document.getElementById('onion-btn').classList.toggle('active', this.isOnion);
                 document.getElementById('onion-btn').setAttribute('aria-pressed', String(this.isOnion));
                 this.syncOnionUI();
-                // The settings sit at the bottom of the panel; bring them into view.
-                if (this.isOnion) document.getElementById('onion-settings')?.scrollIntoView({ block: 'nearest' });
+                // The settings sit at the bottom of the panel; bring them into view
+                // once they are laid out (Firefox can't scroll to them sooner).
+                if (this.isOnion) requestAnimationFrame(() => document.getElementById('onion-settings')?.scrollIntoView({ block: 'nearest' }));
                 this.renderCanvas();
             }
 
@@ -5588,7 +5547,7 @@ function tidyStroke(raw) {
                 this.saveState();
                 this.selectedObject = null;
                 const insertAt = this.frameIndex + 1;
-                this.frames.splice(insertAt, 0, { strokes: [], paperStrokes: [], hold: 1 });
+                this.frames.splice(insertAt, 0, this.createFrameAfter(this.frames[this.frameIndex]));
                 this.remapMotionTracksAfterInsert(insertAt);
                 this.motionTracks.forEach((track) => this.applyMotionTrack(track));
                 this.frameIndex++;

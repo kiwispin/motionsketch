@@ -23,8 +23,16 @@ for (const [width, height] of [[1280, 720], [1366, 768], [1440, 900], [1920, 108
   });
 }
 
-test('with onion settings open on a laptop, the panel fades where there is more', async ({ page }) => {
-  await page.setViewportSize({ width: 1366, height: 768 });
+test('with onion settings open, the panel fits on a laptop', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await open(page);
+  await page.evaluate(() => window.app.toggleOnion());
+  await expect(page.locator('#onion-settings')).toBeInViewport({ ratio: 1 });
+  expect((await panelState(page)).over).toBeLessThanOrEqual(0);
+});
+
+test('with onion settings open on a short window, the panel fades where there is more', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
   await open(page);
   await page.evaluate(() => window.app.toggleOnion());
 

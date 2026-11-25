@@ -102,6 +102,10 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; background: v
     box-shadow: inset 0 0 0 2px var(--pencil);
 }
 
+/* Behind lights up, filled, when it's on: a switch, not the tool in use. */
+#tool-behind[aria-pressed="true"],
+#tool-behind[aria-pressed="true"]:hover { background: var(--accent-blue); color: #fff; box-shadow: none; }
+
 /* Loop: "on" uses the soft blue like other switches. */
 #loop-mode-btn.is-loop { background: var(--pencil-soft); color: var(--pencil); }
 
@@ -168,6 +172,7 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; background: v
     .tools-panel #tool-eraser::after { content: "Eraser"; }
     .tools-panel #tool-bucket::after { content: "Fill"; }
     .tools-panel #tool-hand::after { content: "Hand"; }
+    .tools-panel #tool-behind::after { content: "Behind"; }
     /* Flyout options stay as icons beside the column. */
     .tools-panel .flyout-menu { left: 78px; }
     .tools-panel .flyout-menu .tool-btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; flex: 0 0 44px; }
@@ -193,7 +198,6 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; background: v
     .props-panel .prop-group { gap: 8px; }
     .props-panel .prop-label { line-height: 1.2; }
     .brush-preview { height: 48px; }
-    .bg-color-row { margin-top: 0; }
 
     /* Sections sit three times further apart than the rows inside them,
        with a faint line between, so each reads as its own group. */
@@ -201,6 +205,11 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; background: v
         margin-top: 2px;
         padding-top: 14px;
         border-top: 1px solid var(--border-panel);
+    }
+    .props-panel:not([data-mode="motion"]) > .motion-settings + .prop-group {
+        margin-top: 0;
+        padding-top: 0;
+        border-top: 0;
     }
 
     /* More colours: a button under the swatches. Its rainbow ring has the

@@ -21,8 +21,8 @@ for (const viewport of viewports) {
       const props = rect('.props-panel');
       const timeline = rect('.timeline-panel');
       const selectors = window.innerWidth <= 600
-        ? ['#layer-ink', '#layer-paper', '#brush-size', '#brush-opacity']
-        : ['#layer-ink', '#layer-paper', '#brush-size', '#brush-opacity', '#html-color-picker'];
+        ? ['#tool-behind', '#brush-size', '#brush-opacity']
+        : ['#tool-behind', '#brush-size', '#brush-opacity', '#html-color-picker'];
       const controls = selectors
         .map((selector) => document.querySelector(selector))
         .map((element) => ({

@@ -12,20 +12,18 @@ test('sections sit well apart, with a line between, and rows inside stay close',
   const gaps = await page.evaluate(() => {
     const box = (selector) => document.querySelector(selector).getBoundingClientRect();
     const brush = document.getElementById('inspector-title').parentElement;
+    const colour = document.querySelector('.colour-group');
     return {
-      between: box('#inspector-title').top - box('#bg-color-picker').bottom,
+      between: colour.querySelector('.prop-label').getBoundingClientRect().top - brush.getBoundingClientRect().bottom,
       inside: box('.brush-preview').top - box('#inspector-title').bottom,
-      line: getComputedStyle(brush).borderTopWidth
+      line: getComputedStyle(colour).borderTopWidth,
+      // Brush comes first in the panel, so it has no line above it.
+      firstLine: getComputedStyle(brush).borderTopWidth
     };
   });
   expect(gaps.line).toBe('1px');
+  expect(gaps.firstLine).toBe('0px');
   expect(gaps.between).toBeGreaterThanOrEqual(gaps.inside * 3);
-});
-
-test('Background colour is part of Layer, under Lock and Hide', async ({ page }) => {
-  await open(page);
-  await expect(page.locator('.layer-group #bg-color-picker')).toBeVisible();
-  await expect(page.locator('.layer-group > *').last()).toHaveId('bg-color-picker');
 });
 
 test('More colours sits under the swatches and shows the colour in use', async ({ page }) => {
