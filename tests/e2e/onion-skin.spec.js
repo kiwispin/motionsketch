@@ -50,6 +50,25 @@ test('onion skin shows earlier frames in blue and later frames in green', async 
   expect((await sample(page, 450))[3]).toBe(0);
 });
 
+test('a tinted onion skin keeps the shapes inside a frame filled edge to edge', async ({ page }) => {
+  // The frame before is a light sky filled over the whole canvas, in front,
+  // with a black dot on it.
+  await page.evaluate(() => {
+    const app = window.app;
+    const sky = { type: 'fill', brushType: 'brush', color: '#5ac8fa', fillColor: '#5ac8fa', size: 0, opacity: 1, holes: [], sx: 1, sy: 1, angle: 0,
+      points: [{ x: 0, y: 0, p: 0.5, m: 1 }, { x: 600, y: 0, p: 0.5 }, { x: 600, y: 600, p: 0.5 }, { x: 0, y: 600, p: 0.5 }] };
+    app.frames[0].strokes.unshift(sky);
+    app.toggleOnion();
+  });
+  const onDot = await sample(page, 150);
+  const onSky = await sample(page, 60);
+  // Both show, tinted blue, and the dot is still clearly darker than the sky.
+  expect(onSky[3]).toBeGreaterThan(0);
+  expect(onDot[2]).toBeGreaterThan(onDot[0]);
+  expect(onDot[3]).toBeGreaterThan(onSky[3] - 1);
+  expect(onSky[0] - onDot[0] + onSky[1] - onDot[1]).toBeGreaterThan(30);
+});
+
 test('undo keeps the last 100 steps', async ({ page }) => {
   const result = await page.evaluate(() => {
     const app = window.app;

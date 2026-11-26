@@ -13,7 +13,7 @@ const BACKGROUND_IMAGE_MAX_PIXELS = 16_000_000;
 // history stays small.
 const HISTORY_LIMIT = 100;
 // Bump when the What's new notes change, so the dot shows again.
-const WHATS_NEW_VERSION = '2026-11-25';
+const WHATS_NEW_VERSION = '2026-11-26';
 const GUIDE_KEY = 'motionSketchGuide';
 const ONION_BEFORE_TINT = '#2f6bff';
 const ONION_AFTER_TINT = '#19a35b';
@@ -5348,16 +5348,33 @@ function tidyStroke(raw) {
                     layer.width = this.canvasWidth;
                     layer.height = this.canvasHeight;
                 }
+                if (!this.onionMaskCanvas) this.onionMaskCanvas = document.createElement('canvas');
+                const mask = this.onionMaskCanvas;
+                if (mask.width !== layer.width || mask.height !== layer.height) {
+                    mask.width = layer.width;
+                    mask.height = layer.height;
+                }
                 const layerCtx = layer.getContext('2d');
+                const maskCtx = mask.getContext('2d');
                 layerCtx.save();
                 layerCtx.globalCompositeOperation = 'source-over';
                 layerCtx.globalAlpha = 1;
                 layerCtx.clearRect(0, 0, layer.width, layer.height);
-                frame.strokes.forEach(s => this.drawObject(layerCtx, s, true, 'ink'));
-                // Keep the drawing's shape and soft edges, but in one colour.
-                layerCtx.globalCompositeOperation = 'source-in';
+                frame.strokes.forEach(s => this.drawObject(layerCtx, s, false, 'ink'));
+                maskCtx.clearRect(0, 0, mask.width, mask.height);
+                maskCtx.drawImage(layer, 0, 0);
+                // Tint the drawing but keep its light and dark, so a frame filled
+                // edge to edge (a sky in front) still shows its shapes: grey it,
+                // then screen the tint over it, turning dark lines the tint colour
+                // and light areas pale. Then trim it back to the drawing's shape.
+                layerCtx.globalCompositeOperation = 'saturation';
+                layerCtx.fillStyle = '#808080';
+                layerCtx.fillRect(0, 0, layer.width, layer.height);
+                layerCtx.globalCompositeOperation = 'screen';
                 layerCtx.fillStyle = tint;
                 layerCtx.fillRect(0, 0, layer.width, layer.height);
+                layerCtx.globalCompositeOperation = 'destination-in';
+                layerCtx.drawImage(mask, 0, 0);
                 layerCtx.restore();
                 ctx.save();
                 ctx.globalAlpha = alpha;
