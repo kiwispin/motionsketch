@@ -2458,7 +2458,11 @@ function tidyStroke(raw) {
             }
 
             onDown(pos, pressure = 0.5, ctrlKey = false) {
-                if (this.isPlaying) return;
+                // Drawing while the animation plays stops it, so the stroke lands on
+                // the frame showing. A tap of Space starts playback, and on a
+                // one-frame animation nothing visibly moves, so ignoring the stroke
+                // left students thinking the brush was broken.
+                if (this.isPlaying) this.togglePlay();
 
                 // ── Ctrl+Click multi-select (select tool only) ──────────────────
                 if (ctrlKey && this.tool === 'select') {
