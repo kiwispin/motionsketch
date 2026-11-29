@@ -6232,11 +6232,15 @@ function tidyStroke(raw) {
             updateThumbnails(indices = null) {
                 const targets = indices ?? this.frames.map((_, index) => index);
                 if (!targets.length) return;
+                // Thumbnails take the project's shape, with about the area of a
+                // 120 px square, so a wide or tall picture fills its card instead
+                // of sitting in a square with blank space beside it.
+                const ratio = this.canvasWidth / this.canvasHeight;
                 const tCanvas = document.createElement('canvas');
-                tCanvas.width = 120; tCanvas.height = 120;
+                tCanvas.width = Math.max(1, Math.round(120 * Math.sqrt(ratio)));
+                tCanvas.height = Math.max(1, Math.round(120 / Math.sqrt(ratio)));
                 const tCtx = tCanvas.getContext('2d');
-                const scale = 120 / this.canvasWidth;
-                tCtx.scale(scale, scale);
+                tCtx.scale(tCanvas.width / this.canvasWidth, tCanvas.height / this.canvasHeight);
 
                 const imgs = this.framesList.querySelectorAll('.frame-card img');
                 targets.forEach((index) => {

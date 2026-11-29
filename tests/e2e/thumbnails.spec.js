@@ -95,3 +95,27 @@ test('A and N add a blank frame after the current one; Ctrl+A still selects all'
   expect(await page.evaluate(() => ({ count: window.app.frames.length, selected: Boolean(window.app.selectedObject) }))).toEqual({ count: 7, selected: true });
   await expect(page.locator('#timeline-add')).toHaveAttribute('title', 'Add frame (A)');
 });
+
+// A wide project used to get square thumbnails with the picture across the top
+// and blank space below, so it looked as though it was floating.
+for (const [name, width, height] of [['wide', 1280, 720], ['tall', 720, 1280], ['square', 600, 600]]) {
+  test(`a ${name} project's thumbnails take its shape and fill to the edges`, async ({ page }) => {
+    await page.evaluate(([w, h]) => {
+      const app = window.app;
+      app.resizeCanvas(w, h);
+      app.frames.forEach((frame) => { frame.frameBgColor = '#5ac8fa'; });
+      app.updateThumbnails();
+    }, [width, height]);
+    const thumb = await page.locator('.frame-card img').first().evaluate(async (img) => {
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      // The far corner shows the sky colour, not a blank gap.
+      return { w: img.naturalWidth, h: img.naturalHeight, corner: Array.from(ctx.getImageData(canvas.width - 2, canvas.height - 2, 1, 1).data) };
+    });
+    expect(thumb.w / thumb.h).toBeCloseTo(width / height, 1);
+    expect(thumb.corner).toEqual([90, 200, 250, 255]);
+  });
+}
