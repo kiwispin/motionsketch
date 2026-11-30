@@ -3593,12 +3593,15 @@ function tidyStroke(raw) {
                     this.updateEditedThumbnails();
                     this.saveStorage();
                 };
-                if (stroke && stroke.type !== 'group' && (stroke.type === 'text' || stroke.type === 'fill' || stroke.type === 'rect' || stroke.type === 'circle' || stroke.fillColor)) {
+                const recolour = () => {
                     this.saveState();
                     if (stroke.motionTrackId) this.bakeMotionTracksByIds([stroke.motionTrackId]);
                     stroke.fillColor = this.brushColor;
                     if (stroke.type === 'text' || stroke.type === 'fill') stroke.color = this.brushColor;
                     commit();
+                };
+                if (stroke && stroke.type !== 'group' && stroke.type !== 'fill' && (stroke.type === 'text' || stroke.type === 'rect' || stroke.type === 'circle' || stroke.fillColor)) {
+                    recolour();
                     return;
                 }
 
@@ -3616,6 +3619,14 @@ function tidyStroke(raw) {
                     return;
                 }
 
+                // A fill made for this same area is recoloured. A bigger one
+                // underneath (a background filled first) keeps its colour, and
+                // this area gets a fill of its own on top.
+                if (stroke?.type === 'fill' && this.fillCoversRegion(stroke, found.layer, region.mask)) {
+                    recolour();
+                    return;
+                }
+
                 const outlines = this.traceRegionOutlines(region.mask, this.canvasWidth, this.canvasHeight);
                 if (!outlines.length) return;
                 const points = [];
@@ -3623,8 +3634,12 @@ function tidyStroke(raw) {
                     points.push(index === 0 ? { x: point.x, y: point.y, p: 0.5, m: 1 } : { x: point.x, y: point.y, p: 0.5 });
                 }));
                 this.saveState();
-                // Fills sit at the bottom of the active layer, beneath its lines.
-                this.getActiveStrokeList().unshift({
+                // Fills sit beneath the active layer's lines, above earlier fills,
+                // so a new fill shows on top of a background filled first.
+                const list = this.getActiveStrokeList();
+                let under = 0;
+                while (under < list.length && list[under].type === 'fill') under++;
+                list.splice(under, 0, {
                     type: 'fill',
                     brushType: 'brush',
                     color: this.brushColor,
@@ -3642,17 +3657,48 @@ function tidyStroke(raw) {
             // Pixel mask of the area to fill: flood from the click across everything
             // not covered by visible artwork on either layer, bridging gaps of a few
             // pixels, then grown slightly so the fill tucks under its outlines.
+            // An object as Fill sees its edges: fills left out, filled shapes as
+            // their outline only.
+            fillEdges(object) {
+                if (!object || object.type === 'fill') return null;
+                if (object.type === 'group') return { ...object, items: (object.items || []).map((item) => this.fillEdges(item)).filter(Boolean) };
+                return object.fillColor ? { ...object, fillColor: null } : object;
+            }
+
+            // Whether a fill was made for this area: most of it lies inside the
+            // area, rather than the area being a small part of a bigger fill.
+            fillCoversRegion(fill, layerName, mask) {
+                const canvas = document.createElement('canvas');
+                canvas.width = this.canvasWidth; canvas.height = this.canvasHeight;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                this.drawObject(ctx, fill, false, layerName);
+                const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+                let filled = 0, inside = 0;
+                for (let i = 0; i < mask.length; i++) {
+                    if (data[i * 4 + 3] <= 32) continue;
+                    filled++;
+                    if (mask[i]) inside++;
+                }
+                return filled > 0 && inside / filled > 0.5;
+            }
+
             findFillRegion(pos) {
                 const W = this.canvasWidth, H = this.canvasHeight;
                 const sx = Math.floor(pos.x), sy = Math.floor(pos.y);
                 if (sx < 0 || sy < 0 || sx >= W || sy >= H) return null;
                 const frame = this.frames[this.frameIndex];
                 const paper = this.getPaperStrokes(frame);
+                // Only lines are edges. Earlier fills and the insides of filled
+                // shapes are paint, so a background filled first doesn't cover
+                // every area and turn each click into a click on a line.
                 const sampleArtwork = (layers, minAlpha = 32) => {
                     const canvas = document.createElement('canvas');
                     canvas.width = W; canvas.height = H;
                     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-                    layers.forEach(([list, layerName]) => list.forEach((item) => this.drawObject(ctx, item, false, layerName)));
+                    layers.forEach(([list, layerName]) => list.forEach((item) => {
+                        const edges = this.fillEdges(item);
+                        if (edges) this.drawObject(ctx, edges, false, layerName);
+                    }));
                     const data = ctx.getImageData(0, 0, W, H).data;
                     const covered = new Uint8Array(W * H);
                     for (let i = 0; i < covered.length; i++) covered[i] = data[i * 4 + 3] > minAlpha ? 1 : 0;

@@ -111,3 +111,53 @@ test('SVG export draws a fill as an even-odd path with its hole', async ({ page 
   expect(path).not.toBeNull();
   expect(path[1].match(/Z M/g)).toHaveLength(1);
 });
+
+// A student filled the whole background first, then tried to fill shapes on
+// top of it. Every click counted as a click on a line, so nothing filled.
+test.describe('with the background filled first', () => {
+  const square = (x0, y0, x1, y1) => [line([x0, y0], [x1, y0]), line([x1, y0], [x1, y1]), line([x1, y1], [x0, y1]), line([x0, y1], [x0, y0])];
+  const backgroundFill = { type: 'fill', brushType: 'brush', color: '#6e18c3', fillColor: '#6e18c3', size: 0, opacity: 1, holes: [], sx: 1, sy: 1, angle: 0,
+    points: [{ x: 0, y: 0, p: 0.5, m: 1 }, { x: 600, y: 0, p: 0.5 }, { x: 600, y: 600, p: 0.5 }, { x: 0, y: 600, p: 0.5 }] };
+
+  test.beforeEach(async ({ page }) => {
+    // A square on a purple background, and inside it a line rubbed out in the middle.
+    const rubbedOut = { ...line([150, 300], [450, 300]), holes: [{ r: 20, path: [{ x: 300, y: 300 }] }] };
+    await page.evaluate(([fill, lines]) => {
+      const app = window.app;
+      app.frames[0].paperStrokes = [];
+      app.frames[0].strokes = [fill, ...lines];
+      app.renderCanvas();
+    }, [backgroundFill, [...square(100, 100, 500, 500), rubbedOut]]);
+  });
+
+  test('a shape on top of it fills, and the background keeps its colour', async ({ page }) => {
+    const result = await page.evaluate(() => {
+      const app = window.app;
+      app.setColor('#ff9500');
+      app.onDown({ x: 300, y: 200 }, 0.5, false);
+      return { fills: app.frames[0].strokes.filter((s) => s.type === 'fill').length, inside: window.pixel(300, 200), outside: window.pixel(50, 50) };
+    });
+    expect(result).toEqual({ fills: 2, inside: '#ff9500', outside: '#6e18c3' });
+  });
+
+  test('a rubbed-out part of a line is not recoloured; the area there fills', async ({ page }) => {
+    const result = await page.evaluate(() => {
+      const app = window.app;
+      app.setColor('#ff9500');
+      app.onDown({ x: 300, y: 300 }, 0.5, false);
+      const rubbedOut = app.frames[0].strokes.find((s) => s.holes?.length);
+      return { lineColour: rubbedOut.color, there: window.pixel(300, 300), fills: app.frames[0].strokes.filter((s) => s.type === 'fill').length };
+    });
+    expect(result).toEqual({ lineColour: '#000000', there: '#ff9500', fills: 2 });
+  });
+
+  test('clicking the background itself recolours it', async ({ page }) => {
+    const result = await page.evaluate(() => {
+      const app = window.app;
+      app.setColor('#2ecc71');
+      app.onDown({ x: 50, y: 50 }, 0.5, false);
+      return { fills: app.frames[0].strokes.filter((s) => s.type === 'fill').length, outside: window.pixel(50, 550) };
+    });
+    expect(result).toEqual({ fills: 1, outside: '#2ecc71' });
+  });
+});
