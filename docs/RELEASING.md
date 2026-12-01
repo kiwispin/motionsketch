@@ -162,6 +162,7 @@ The `classic-look` tag marks this commit on the original development PC. When th
 - **Each browser keeps only one project,** so students should save project files. New, Open and the sample replace the current project. New and the sample warn first if it hasn't been saved as a file, but **Open doesn't**.
 - **Smudges and fills don't follow other drawings.** If a student moves the drawing underneath, the smudge or fill stays where it was.
 - **Fill can leave a small gap in sharp corners** where two lines meet.
+- **Some development tools have security warnings.** On 2 December 2026, `npm audit` reported 3 high and 3 moderate warnings, including some for Vite and Vitest. `npm audit --omit=dev` found none in the packages the app uses. Updates were available but hadn't been installed or tested. **`npm run dev` also lets other devices on the same network reach the development server,** so only run it on a network you trust. To keep it on your own computer, use `npx vite` instead.
 
 ## Files that aren't in the repo
 
