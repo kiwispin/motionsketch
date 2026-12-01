@@ -30,7 +30,7 @@ npm ci
 npm run dev
 ```
 
-Then open http://localhost:5173/motionsketch/.
+Then open http://localhost:5173/motionsketch/. Other devices on your network can reach this server, so [read this first](docs/RELEASING.md#known-problems) if you don't trust the network.
 
 ## Test it
 

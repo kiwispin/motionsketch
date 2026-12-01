@@ -42,7 +42,7 @@ On that PC, the two runs take about 7 and 13 minutes when it isn't busy. On 30 N
 ## Before going live
 
 1. **Run the full set of tests.**
-2. **Update What's new** if students will notice the change:
+2. **Update What's new.** The owner wants this done with every release. If a change doesn't seem worth an item, ask first:
    - Add an item at the top of the **New** list in `index.html`, and update the date above it.
    - Change `WHATS_NEW_VERSION` in `src/main.js`, so the dot appears on the File menu. For a second release on the same day, add a letter, such as `2026-11-01b`.
    - Update the list in `tests/e2e/file-project.spec.js`.

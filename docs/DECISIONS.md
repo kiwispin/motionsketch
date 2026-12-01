@@ -15,7 +15,7 @@ Choices that aren't obvious from the code, from late October to 30 November 2026
 
 - **Visible changes are shown as a mock-up or prototype first,** then built once the owner approves.
 - **Work is done on local branches.** Nothing goes live until the owner says so.
-- **What's new is kept up to date,** so returning students can see what changed.
+- **What's new is updated with every release,** so returning users can see what changed.
 - **StickMotion is a separate sister app.** SketchMotion work must not change it.
 
 ### Code
@@ -60,7 +60,7 @@ These controls were removed or left out as unnecessary:
 Check these with the owner before relying on them:
 
 - **Hide was removed with the Layer section.** The owner was asked whether to keep it, but didn't answer.
-- **Some fixes aren't in What's new:** groups inside groups (`26aaf52`), drawing during playback (`e6496df`), thumbnail shape (`9be6446`) and filling over a filled background (`7730dcf`). The size label's removal (`c84ca8e`) isn't there either. The owner was told about most of these, but hasn't set a rule.
+- **Five changes were released without a What's new item, despite the rule above.** The owner was told about three at the time: groups inside groups (`26aaf52`), the size label's removal (`c84ca8e`) and drawing during playback (`e6496df`). They weren't told about the other two: thumbnail shape (`9be6446`) and filling over a filled background (`7730dcf`). Ask whether to add them.
 - **Motion doesn't turn Behind off.** It shows a message asking the student to do it.
 
 ## Suggested, never decided
