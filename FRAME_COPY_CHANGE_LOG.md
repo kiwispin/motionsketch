@@ -1,5 +1,7 @@
 # Timeline frame copy/paste candidate
 
+> **Historical document.** It describes the app as it was when this was written, so some of it is out of date. For how the app works now, start with the [README](README.md).
+
 ## Changes
 
 - Added transient timeline frame selection with normal click, Shift-click range selection, and Ctrl/Cmd-click toggling.

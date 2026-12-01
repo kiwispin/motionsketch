@@ -1,5 +1,7 @@
 # SketchMotion: Current Product, UX/UI Audit, and Upgrade Roadmap
 
+> **Historical document.** It describes the app as it was when this was written, so some of it is out of date. For how the app works now, start with the [README](README.md).
+
 Audit date: 14 July 2026  
 Audited build: the current working copy of `index.html`  
 Scope: product behavior, desktop and responsive UI, interaction design, accessibility, reliability, performance, and maintainability

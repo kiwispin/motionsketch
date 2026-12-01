@@ -1,6 +1,6 @@
-/* SketchMotion look, stage 1: colour, type, logo, tool words and the stage.
-   Everything for the new look lives in this file so it can be removed in one
-   step (with its import in main.js) to return to the classic look. */
+/* SketchMotion's current design, on top of the base styles in index.html.
+   This file is required: features such as Behind, More colours and Hide
+   panels depend on it. */
 
 @import '@fontsource/inter/latin-400.css';
 @import '@fontsource/inter/latin-500.css';

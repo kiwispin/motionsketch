@@ -1,5 +1,7 @@
 # UI Layout Change Log
 
+> **Historical document.** The app has been redesigned since this was written, so the layouts, measurements and controls here are out of date. For the current layout, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#layout).
+
 ## Release verification — 2026-09-12
 
 - User accepted the local version and authorised release.

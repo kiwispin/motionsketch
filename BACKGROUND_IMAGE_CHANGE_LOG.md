@@ -1,5 +1,7 @@
 # Shared background image — local implementation
 
+> **Historical document.** It describes the app as it was when this was written, so some of it is out of date. For how the app works now, start with the [README](README.md).
+
 ## Scope approved
 
 - Add Set Background Image beneath Width/Height in Project Settings, not to either toolbar.

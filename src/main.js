@@ -1,5 +1,5 @@
 import '@fortawesome/fontawesome-free/css/all.css';
-// The new look (stage 1). Remove this line and src/look.css for the classic look.
+// The current design. Features such as Behind and Hide panels depend on it.
 import './look.css';
 import gifshot from 'gifshot';
 import JSZip from 'jszip';

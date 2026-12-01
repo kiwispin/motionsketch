@@ -1,5 +1,7 @@
 # Eraser change log
 
+> **Mostly historical.** "Attempt 4" still describes how eraser marks are stored. For a summary of how the eraser works now, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#eraser).
+
 This log records the narrow eraser investigation and implementation attempts. It is kept with the source so each change can be reviewed against measured behavior.
 
 ## Baseline (before this turn)

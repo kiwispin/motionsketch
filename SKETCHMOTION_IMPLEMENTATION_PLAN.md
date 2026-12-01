@@ -1,5 +1,7 @@
 # SketchMotion Implementation Plan and Progress Log
 
+> **Historical document.** This July 2026 plan is no longer followed. Splitting the code into modules was declined, and the full phone and tablet design was dropped. See [docs/DECISIONS.md](docs/DECISIONS.md), or start with the [README](README.md).
+
 Status: **Released**
 Last updated: 14 July 2026  
 Delivery model: modular vanilla JavaScript + Vite; portable single-file build; GitHub Pages/PWA build

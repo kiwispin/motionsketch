@@ -1,5 +1,7 @@
 # Brush resize change log
 
+> **Historical document.** It describes the app as it was when this was written, so some of it is out of date. For how the app works now, start with the [README](README.md).
+
 This log records the narrow brush-resize investigation and implementation. It tracks each attempted modification and the measured result so resize behavior can be reviewed without altering the source Ball.json fixture.
 
 ## Baseline (before this turn)

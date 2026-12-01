@@ -1,5 +1,7 @@
 # Truck motion change log
 
+> **Historical document.** Truck is now called **Motion**, and its row below the timeline is gone. For how it works now, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#motion).
+
 Stable-workspace root review: removed Truck-specific workspace/sidebar sizing; only zoom controls lift above expanded timeline. Portable build passed (724ms). Measured portable Chromium before Truck / Truck / Brush at1280x800: canvas[x345,y150,w410,h410], workspace[x100,y100,w900,h510]; at600x800: canvas[x125,y206,w404,h404], workspace[x64,y156,w526,h504]. Every measurement and zoom1 identical across switches. Accepted local test, user acceptance pending; no push. Full suite not yet measured for this delta.
 
 Latest compact-controls root review: reviewed rendered 1280x800 UI, click popup and left controls, then source correction placing opaque popup above its key. Approved local testing only, user acceptance pending. Luna reports full Chromium 68/68 (17.7s); independent root repeat 67/68 (17.4s), with existing Truck endpoint/intermediate gesture test failing; isolated rerun 1/1 (1.5s). Not consistently clean across runs. Portable rebuilt; diff check clean. No commit/push.
