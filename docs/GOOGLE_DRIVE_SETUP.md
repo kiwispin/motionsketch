@@ -9,22 +9,27 @@ The feature is **hidden until a Google OAuth Client ID is configured**, and is d
 If you already set up an OAuth Client ID for SketchForge-3D under `https://kiwispin.github.io`, you can either reuse that ID or create a separate one for SketchMotion (a separate Client ID keeps the Google sign-in consent screen named **SketchMotion** and isolates `drive.file` access between the two apps).
 
 1. Go to <https://console.cloud.google.com/> and create or select a Google Cloud project (e.g. **SketchMotion**).
-2. **Enable the Drive API:** APIs & Services → Library → search **Google Drive API** → **Enable**.
-3. **Configure the OAuth consent screen:** APIs & Services → OAuth consent screen.
-   - If the project belongs to the school's Google Workspace domain, choose **Internal** (accounts in the domain can sign in without Google verification).
-   - Otherwise choose **External**, set app name **SketchMotion**, and publish the app (or add student/test accounts while in **Testing**).
-   - No sensitive or restricted scopes are needed; `https://www.googleapis.com/auth/drive.file` is non-sensitive.
-4. **Create the Web Client ID:** APIs & Services → Credentials → Create Credentials → **OAuth client ID** → **Web application**.
+2. **Enable the Drive API:** search **Google Drive API** in the top search bar → **Enable**.
+3. **Configure Project configuration (Google Auth Platform → Overview):**
+   - **App Information:** App name `SketchMotion`, User support email → **Next**.
+   - **Audience:** choose **Internal** if the project belongs to the school's Google Workspace domain, or **External** otherwise → **Next**.
+   - **Contact Information:** enter your email address → **Next**.
+   - **Finish:** agree to the policy → **Continue** → **Create**.
+4. **Add the scope (Data access):** click **Data access** → **Add or remove scopes** → select `.../auth/drive.file` (*non-sensitive*) → **Update** → **Save**.
+5. **Create the Web Client ID (Clients):** click **Clients** → **Create client** (or **Create OAuth client** from **Overview**):
+   - **Application type:** **Web application**
+   - **Name:** `SketchMotion Web`
    - **Authorised JavaScript origins:**
      - `https://kiwispin.github.io`
      - `http://localhost:5173` (optional, for local `npm run dev` testing)
-   - Leave redirect URIs empty (GIS uses a pop-up token flow).
-5. Copy the **Client ID** (`...apps.googleusercontent.com`). Do **not** create or embed any client secret.
+   - **Authorised redirect URIs:** leave blank (GIS uses a pop-up token flow).
+   - Click **Create** and copy the **Client ID** (`...apps.googleusercontent.com`). **You do not need to save or embed the Client Secret** — SketchMotion never uses one.
+6. **Publish (only if Audience is External):** click **Audience** → under **Publishing status**, click **Publish app** → **Confirm** (otherwise only listed test users can sign in). Optionally under **Branding**, set App home page to `https://kiwispin.github.io/motionsketch/` and Authorised domain to `kiwispin.github.io`.
 
 ### Managed school Google Workspace accounts
 
 If the school restricts third-party apps, allowlist the Client ID in Google Workspace Admin Console:
-- **Security → API controls → App access control** → add the Client ID and trust it for Google Drive (`drive.file`).
+- **Security → Access and data control → API controls → Manage Third-Party App Access** → **Configure new app** → add the Client ID and set it to **Trusted** (or allow Google Drive `drive.file`).
 - Ensure pop-ups are allowed for `https://kiwispin.github.io`, as Google sign-in opens a pop-up window.
 
 ## Wiring the Client ID into SketchMotion
