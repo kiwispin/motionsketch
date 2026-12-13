@@ -4,3 +4,5 @@ dist-portable/
 playwright-report/
 test-results/
 .vite/
+.env.local
+.env.*.local

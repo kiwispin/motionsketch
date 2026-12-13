@@ -9,7 +9,7 @@ A browser-based animation app for the classroom. Students aged 11–14 draw fram
 - **Drawing:** brush, pencil, marker, highlighter, Smudge, eraser, Fill, text and shapes. Holding still at the end of a brush line tidies it into a shape.
 - **Animating:** frames with holds, onion skin, and Motion paths that move artwork between keys.
 - **Backgrounds:** with **Behind** on, students work on the background. New frames start with a copy of it.
-- **Saving:** the current project saves itself in the browser. **File › Save project file** downloads it as JSON.
+- **Saving:** the current project saves itself in the browser. **File › Save project file** downloads it as JSON, and when configured, **File › Save to Google Drive** saves and opens projects in `My Drive › SketchMotion`.
 - **Exporting:** GIF, WebM video, PNG, transparent PNG, SVG, and a ZIP of PNG frames (opaque or transparent).
 
 ## Start here
@@ -19,6 +19,7 @@ A browser-based animation app for the classroom. Students aged 11–14 draw fram
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the code works, what the old names mean, and what's easy to break |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | What was chosen, what was dropped, and what's still undecided |
 | [docs/RELEASING.md](docs/RELEASING.md) | Testing, going live, stuck runs, rolling back, and known problems |
+| [docs/GOOGLE_DRIVE_SETUP.md](docs/GOOGLE_DRIVE_SETUP.md) | Optional Save to Google Drive setup (OAuth Client ID and Workspace allowlisting) |
 | [CHANGELOG.md](CHANGELOG.md) | What changed, with commits |
 
 ## Run it

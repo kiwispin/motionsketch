@@ -13,10 +13,19 @@ const BACKGROUND_IMAGE_MAX_PIXELS = 16_000_000;
 // history stays small.
 const HISTORY_LIMIT = 100;
 // Bump when the What's new notes change, so the dot shows again.
-const WHATS_NEW_VERSION = '2026-12-13';
+const WHATS_NEW_VERSION = '2026-12-13b';
 const GUIDE_KEY = 'motionSketchGuide';
 const ONION_BEFORE_TINT = '#2f6bff';
 const ONION_AFTER_TINT = '#19a35b';
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const DRIVE_FOLDER_NAME = 'SketchMotion';
+const DRIVE_FOLDER_MIME = 'application/vnd.google-apps.folder';
+const DRIVE_PROJECT_MIME = 'application/json';
+const DRIVE_GIS_SRC = 'https://accounts.google.com/gsi/client';
+const DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
+const DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
+const DRIVE_MULTIPART_LIMIT_BYTES = 4 * 1024 * 1024;
+const DEFAULT_GOOGLE_CLIENT_ID = String(import.meta.env?.VITE_GOOGLE_CLIENT_ID || '').trim();
 const LOOP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>';
 const PLAY_ONCE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h13"/><path d="M11 7l5 5-5 5"/><path d="M20 5v14"/></svg>';
 
@@ -372,6 +381,122 @@ function tidyStroke(raw) {
   return tidyOpen(pts, diag);
 }
 
+// Direct browser-to-Google-Drive saving & loading using Google Identity
+// Services (GIS) with only the narrow `drive.file` scope. No client secret is
+// embedded, and access tokens live only in memory for the current tab session.
+class DriveError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'DriveError';
+    this.code = code;
+  }
+}
+
+function escapeDriveQueryValue(value) {
+  return String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
+function driveFileViewUrl(fileId) {
+  return `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`;
+}
+
+function isDriveProjectFileName(fileName) {
+  return /\.json$/i.test(String(fileName || '').trim());
+}
+
+function formatDriveTimeAgo(timestamp) {
+  const ts = Number(timestamp);
+  if (!Number.isFinite(ts) || ts <= 0) return '';
+  const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (diffSec < 60) return 'just now';
+  const diffMin = Math.round(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.round(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.round(diffHr / 24);
+  if (diffDay < 14) return `${diffDay}d ago`;
+  return new Date(ts).toLocaleDateString();
+}
+
+function buildDriveMultipartBody(metadata, content, boundary) {
+  return [
+    `--${boundary}`,
+    'Content-Type: application/json; charset=UTF-8',
+    '',
+    JSON.stringify(metadata),
+    `--${boundary}`,
+    `Content-Type: ${DRIVE_PROJECT_MIME}`,
+    '',
+    content,
+    `--${boundary}--`,
+    ''
+  ].join('\r\n');
+}
+
+function driveErrorFromResponse(status, bodyText) {
+  let reason = '';
+  let message = '';
+  try {
+    const parsed = JSON.parse(bodyText || '{}');
+    message = parsed.error?.message || '';
+    reason = parsed.error?.errors?.[0]?.reason || '';
+  } catch {
+    // Non-JSON error body; fall through to status-based mapping.
+  }
+  if (status === 401) {
+    return new DriveError('auth', 'Google Drive access expired — press Save to Drive again');
+  }
+  if (status === 403 && (reason === 'storageQuotaExceeded' || /quota/i.test(message))) {
+    return new DriveError('quota', 'Google Drive is full — free up space or use Save project file');
+  }
+  if (status === 403) {
+    return new DriveError('permission', 'Google Drive blocked the save — use Save project file instead');
+  }
+  if (status === 404) {
+    return new DriveError('not-found', 'The saved Google Drive file could not be found');
+  }
+  return new DriveError('unknown', message || 'Google Drive error — try again or use Save project file');
+}
+
+function parseDriveFile(value) {
+  if (!value || typeof value !== 'object') return null;
+  if (typeof value.fileId !== 'string' || !value.fileId || typeof value.fileName !== 'string' || !value.fileName) {
+    return null;
+  }
+  return {
+    fileId: value.fileId,
+    fileName: value.fileName,
+    savedAt: Number.isFinite(Number(value.savedAt)) ? Number(value.savedAt) : 0
+  };
+}
+
+let gisLoadPromise = null;
+function preloadGoogleIdentity() {
+  if (typeof document === 'undefined') return Promise.resolve();
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  if (!gisLoadPromise) {
+    gisLoadPromise = new Promise((resolve, reject) => {
+      const existing = document.querySelector(`script[src="${DRIVE_GIS_SRC}"]`);
+      if (existing && window.google?.accounts?.oauth2) {
+        resolve();
+        return;
+      }
+      const script = existing instanceof HTMLScriptElement ? existing : document.createElement('script');
+      script.addEventListener('load', () => resolve(), { once: true });
+      script.addEventListener('error', () => {
+        gisLoadPromise = null;
+        reject(new DriveError('offline', 'Could not load Google sign-in — check the connection'));
+      }, { once: true });
+      if (!(existing instanceof HTMLScriptElement)) {
+        script.src = DRIVE_GIS_SRC;
+        script.async = true;
+        document.head.appendChild(script);
+      }
+    });
+  }
+  return gisLoadPromise;
+}
+
         class IDBHelper {
             constructor(dbName, storeName) {
                 this.dbName = dbName;
@@ -496,6 +621,14 @@ function tidyStroke(raw) {
                 this.canvasHeight = 600;
                 this.projectName = 'Untitled';
                 this.fileSaved = true;
+                this.lastSaveTarget = 'file';
+                this.driveClientId = DEFAULT_GOOGLE_CLIENT_ID;
+                this.driveToken = null;
+                this.driveFile = null;
+                this.driveBusy = false;
+                this.driveOpenRequest = 0;
+                this.driveMultipartLimitBytes = DRIVE_MULTIPART_LIMIT_BYTES;
+                this.noticeTimer = null;
                 this.zoom = 1.0;
                 this.panelsHidden = false;
                 this.guideStep = 0;
@@ -544,6 +677,7 @@ function tidyStroke(raw) {
                 const picker = document.getElementById('html-color-picker');
                 if (picker) picker.value = this.brushColor;
                 this.showBrushColour();
+                this.syncDriveUI();
                 if (!hadProject && !this.readPref(GUIDE_KEY)) this.showWelcome(true);
             }
 
@@ -6326,6 +6460,7 @@ function tidyStroke(raw) {
                     const data = {
                         version: 7,
                         savedToFile: this.fileSaved,
+                        driveFile: this.driveFile,
                         backgroundImage: this.backgroundImage,
                         name: this.projectName,
                         frames: this.frames,
@@ -6412,12 +6547,14 @@ function tidyStroke(raw) {
                             this.frameIndex = 0;
                             this.projectName = typeof data.name === 'string' && data.name.trim() ? data.name : 'Untitled';
                             this.fileSaved = data.savedToFile === true;
+                            this.driveFile = parseDriveFile(data.driveFile);
                             if (data.width && data.height) this.resizeCanvas(data.width, data.height);
                             if (data.palette) { this.palette = data.palette; this.renderPalette(); }
                             this.renderUI();
                             this.syncProjectNameUI();
                             this.renderCanvas();
                             this.setSaveStatus('saved');
+                            this.syncDriveUI();
                             return true;
                         }
                     }
@@ -6686,11 +6823,15 @@ function tidyStroke(raw) {
             showExportNotice(message, isError = false) {
                 const indicator = document.getElementById('save-indicator');
                 if (!indicator) return;
-                indicator.innerHTML = `<i class="fas fa-${isError ? 'exclamation-triangle' : 'check'}"></i> ${message}`;
+                indicator.innerHTML = '';
+                const icon = document.createElement('i');
+                icon.className = `fas fa-${isError ? 'exclamation-triangle' : 'check'}`;
+                indicator.append(icon, ' ', String(message));
                 // Dark enough for white text to read clearly (WCAG AA).
                 indicator.style.background = isError ? 'rgb(196, 43, 28)' : 'rgb(22, 128, 61)';
                 indicator.style.opacity = 1;
-                setTimeout(() => indicator.style.opacity = 0, 2200);
+                if (this.noticeTimer) clearTimeout(this.noticeTimer);
+                this.noticeTimer = setTimeout(() => { indicator.style.opacity = 0; }, 2200);
             }
 
             exportGIF() {
@@ -6756,8 +6897,8 @@ function tidyStroke(raw) {
                 else if (format === 'gif') this.exportGIF();
             }
 
-            saveProject() {
-                const data = {
+            serializeProjectData() {
+                return {
                     version: 7,
                     backgroundImage: this.backgroundImage,
                     name: this.projectName,
@@ -6773,6 +6914,10 @@ function tidyStroke(raw) {
                     height: this.canvasHeight,
                     palette: this.palette
                 };
+            }
+
+            saveProject() {
+                const data = this.serializeProjectData();
                 const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
@@ -6780,8 +6925,403 @@ function tidyStroke(raw) {
                 a.href = url; a.download = `${safeName}.json`;
                 a.click();
                 this.fileSaved = true;
+                this.lastSaveTarget = 'file';
                 this.saveStorage(false);
                 this.updateNewAnimationWarning();
+                this.updateDriveOpenWarning();
+                const welcomeUnsaved = document.getElementById('welcome-unsaved');
+                if (welcomeUnsaved) welcomeUnsaved.hidden = !this.hasUnsavedWork();
+            }
+
+            isDriveConfigured() {
+                return Boolean(this.driveClientId && window.location.protocol !== 'file:');
+            }
+
+            setDriveClientId(clientId) {
+                this.driveClientId = String(clientId || '').trim();
+                this.driveToken = null;
+                this.syncDriveUI();
+            }
+
+            clearDriveToken() {
+                this.driveToken = null;
+            }
+
+            async requestDriveAccessToken() {
+                if (!this.isDriveConfigured()) {
+                    throw new DriveError('not-configured', 'Google Drive saving isn’t set up for this build yet.');
+                }
+                if (this.driveToken && this.driveToken.expiresAt - 30_000 > Date.now()) {
+                    return this.driveToken.token;
+                }
+                await preloadGoogleIdentity();
+                const oauth2 = window.google?.accounts?.oauth2;
+                if (!oauth2) {
+                    throw new DriveError('unknown', 'Google sign-in could not start — reload and try again');
+                }
+                return new Promise((resolve, reject) => {
+                    const client = oauth2.initTokenClient({
+                        client_id: this.driveClientId,
+                        scope: DRIVE_SCOPE,
+                        callback: (response) => {
+                            if (!response?.access_token) {
+                                reject(
+                                    response?.error === 'access_denied'
+                                        ? new DriveError('cancelled', 'Google Drive access was cancelled — nothing saved')
+                                        : new DriveError('unknown', response?.error_description || 'Google sign-in failed. Try again.')
+                                );
+                                return;
+                            }
+                            const expiresInSeconds = Number(response.expires_in) || 3600;
+                            this.driveToken = { token: response.access_token, expiresAt: Date.now() + expiresInSeconds * 1000 };
+                            resolve(response.access_token);
+                        },
+                        error_callback: (error) => {
+                            if (error?.type === 'popup_failed_to_open') {
+                                reject(new DriveError('cancelled', 'Sign-in pop-up blocked — allow pop-ups for this site'));
+                                return;
+                            }
+                            reject(new DriveError('cancelled', 'Google Drive access was cancelled — nothing saved'));
+                        }
+                    });
+                    client.requestAccessToken();
+                });
+            }
+
+            async driveFetch(token, url, init = {}) {
+                let response;
+                try {
+                    response = await fetch(url, {
+                        ...init,
+                        headers: { ...(init.headers || {}), Authorization: `Bearer ${token}` }
+                    });
+                } catch {
+                    throw new DriveError('offline', 'Could not reach Google Drive — check the connection');
+                }
+                if (response.status === 401) {
+                    this.clearDriveToken();
+                }
+                return response;
+            }
+
+            async findOrCreateDriveFolder(token) {
+                const query = `name = '${escapeDriveQueryValue(DRIVE_FOLDER_NAME)}' and mimeType = '${DRIVE_FOLDER_MIME}' and 'root' in parents and trashed = false`;
+                const searchUrl = `${DRIVE_FILES_URL}?q=${encodeURIComponent(query)}&fields=${encodeURIComponent('files(id)')}&spaces=drive`;
+                const searchResponse = await this.driveFetch(token, searchUrl, { method: 'GET' });
+                if (!searchResponse.ok) {
+                    throw driveErrorFromResponse(searchResponse.status, await searchResponse.text());
+                }
+                const searchPayload = await searchResponse.json().catch(() => null);
+                const existingId = searchPayload?.files?.[0]?.id;
+                if (existingId) return existingId;
+
+                const createResponse = await this.driveFetch(token, `${DRIVE_FILES_URL}?fields=id`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: DRIVE_FOLDER_NAME, mimeType: DRIVE_FOLDER_MIME })
+                });
+                if (!createResponse.ok) {
+                    throw driveErrorFromResponse(createResponse.status, await createResponse.text());
+                }
+                const created = await createResponse.json().catch(() => null);
+                if (!created?.id) {
+                    throw new DriveError('unknown', 'Google Drive did not return the SketchMotion folder.');
+                }
+                return created.id;
+            }
+
+            async uploadDrivePayload(token, { method, url, metadata, jsonText }) {
+                const byteLength = new Blob([jsonText]).size;
+                if (byteLength <= this.driveMultipartLimitBytes) {
+                    const boundary = `sketchmotion-${Math.random().toString(36).slice(2)}`;
+                    const body = buildDriveMultipartBody(metadata, jsonText, boundary);
+                    return this.driveFetch(token, `${url}?uploadType=multipart&fields=id`, {
+                        method,
+                        headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+                        body
+                    });
+                }
+
+                // Projects with large background images or heavy eraser histories can
+                // exceed Drive's 5 MB multipart limit, so switch to resumable upload.
+                const initRes = await this.driveFetch(token, `${url}?uploadType=resumable&fields=id`, {
+                    method,
+                    headers: {
+                        'Content-Type': 'application/json; charset=UTF-8',
+                        'X-Upload-Content-Type': DRIVE_PROJECT_MIME,
+                        'X-Upload-Content-Length': String(byteLength)
+                    },
+                    body: JSON.stringify(metadata)
+                });
+                if (!initRes.ok) return initRes;
+                const uploadUrl = initRes.headers.get('Location');
+                if (!uploadUrl) {
+                    throw new DriveError('unknown', 'Google Drive did not provide an upload link.');
+                }
+                let uploadRes;
+                try {
+                    uploadRes = await fetch(uploadUrl, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+                        body: jsonText
+                    });
+                } catch {
+                    throw new DriveError('offline', 'Could not reach Google Drive — check the connection');
+                }
+                if (uploadRes.status === 401) {
+                    this.clearDriveToken();
+                }
+                return uploadRes;
+            }
+
+            async uploadProjectToDrive(token, { fileName, jsonText, existingFileId = null }) {
+                if (existingFileId) {
+                    const response = await this.uploadDrivePayload(token, {
+                        method: 'PATCH',
+                        url: `${DRIVE_UPLOAD_URL}/${encodeURIComponent(existingFileId)}`,
+                        metadata: { name: fileName, mimeType: DRIVE_PROJECT_MIME },
+                        jsonText
+                    });
+                    if (response.ok) {
+                        return { fileId: existingFileId, fileName, replacedMissingFile: false };
+                    }
+                    if (response.status !== 404) {
+                        throw driveErrorFromResponse(response.status, await response.text());
+                    }
+                    // The linked Drive file was deleted or is no longer reachable;
+                    // create a fresh copy in SketchMotion instead of failing.
+                }
+
+                const folderId = await this.findOrCreateDriveFolder(token);
+                const response = await this.uploadDrivePayload(token, {
+                    method: 'POST',
+                    url: DRIVE_UPLOAD_URL,
+                    metadata: {
+                        name: fileName,
+                        parents: [folderId],
+                        mimeType: DRIVE_PROJECT_MIME,
+                        appProperties: { sketchmotionProject: 'true' }
+                    },
+                    jsonText
+                });
+                if (!response.ok) {
+                    throw driveErrorFromResponse(response.status, await response.text());
+                }
+                const payload = await response.json().catch(() => null);
+                if (!payload?.id) {
+                    throw new DriveError('unknown', 'Google Drive did not confirm the save.');
+                }
+                return { fileId: payload.id, fileName, replacedMissingFile: Boolean(existingFileId) };
+            }
+
+            async listDriveProjectFiles(token) {
+                const query = `trashed = false and mimeType != '${DRIVE_FOLDER_MIME}'`;
+                const url = `${DRIVE_FILES_URL}?q=${encodeURIComponent(query)}&fields=${encodeURIComponent('files(id,name,modifiedTime,appProperties)')}&orderBy=${encodeURIComponent('modifiedTime desc')}&pageSize=100&spaces=drive`;
+                const response = await this.driveFetch(token, url, { method: 'GET' });
+                if (!response.ok) {
+                    throw driveErrorFromResponse(response.status, await response.text());
+                }
+                const payload = await response.json().catch(() => null);
+                return (payload?.files || [])
+                    .filter((file) => typeof file.id === 'string' && typeof file.name === 'string'
+                        && isDriveProjectFileName(file.name)
+                        && !file.appProperties?.sketchforgeProject
+                        && !file.appProperties?.atmosphirLevel)
+                    .map((file) => ({
+                        fileId: file.id,
+                        fileName: file.name,
+                        modifiedAt: Date.parse(file.modifiedTime || '') || 0
+                    }));
+            }
+
+            async downloadDriveProjectFile(token, fileId) {
+                const response = await this.driveFetch(token, `${DRIVE_FILES_URL}/${encodeURIComponent(fileId)}?alt=media`, {
+                    method: 'GET'
+                });
+                if (!response.ok) {
+                    throw driveErrorFromResponse(response.status, await response.text());
+                }
+                return response.text();
+            }
+
+            syncDriveUI() {
+                const configured = this.isDriveConfigured();
+                document.querySelectorAll('.drive-only').forEach((el) => {
+                    el.hidden = !configured;
+                });
+                const sub = document.getElementById('file-drive-save-sub');
+                if (sub) {
+                    if (this.driveBusy) sub.textContent = 'Saving…';
+                    else if (this.driveFile) {
+                        const when = formatDriveTimeAgo(this.driveFile.savedAt);
+                        sub.textContent = when ? `Saved ${when} · ${this.driveFile.fileName}` : this.driveFile.fileName;
+                    } else {
+                        sub.textContent = 'My Drive › SketchMotion';
+                    }
+                }
+                ['file-drive-save', 'file-drive-copy', 'new-save-drive-first', 'welcome-save-drive-first', 'drive-open-save-drive']
+                    .forEach((id) => {
+                        const el = document.getElementById(id);
+                        if (el) el.disabled = this.driveBusy;
+                    });
+                const linkedRow = document.getElementById('file-drive-linked');
+                const viewLink = document.getElementById('file-drive-view');
+                if (linkedRow) linkedRow.hidden = !(configured && this.driveFile);
+                if (viewLink && this.driveFile) viewLink.href = driveFileViewUrl(this.driveFile.fileId);
+            }
+
+            async saveProjectToDrive({ saveAsCopy = false } = {}) {
+                if (this.driveBusy) return;
+                if (!this.isDriveConfigured()) {
+                    this.showExportNotice('Google Drive saving isn’t set up for this build yet.', true);
+                    return;
+                }
+                this.driveBusy = true;
+                this.syncDriveUI();
+                try {
+                    // Request access before any async work so the click still counts as a user gesture.
+                    const token = await this.requestDriveAccessToken();
+                    const fileName = `${this.getExportBaseName()}.json`;
+                    const jsonText = JSON.stringify(this.serializeProjectData());
+                    const result = await this.uploadProjectToDrive(token, {
+                        fileName,
+                        jsonText,
+                        existingFileId: saveAsCopy ? null : (this.driveFile?.fileId ?? null)
+                    });
+                    this.driveFile = { fileId: result.fileId, fileName: result.fileName, savedAt: Date.now() };
+                    this.fileSaved = true;
+                    this.lastSaveTarget = 'drive';
+                    this.saveStorage(false);
+                    this.updateNewAnimationWarning();
+                    this.updateDriveOpenWarning();
+                    const welcomeUnsaved = document.getElementById('welcome-unsaved');
+                    if (welcomeUnsaved) welcomeUnsaved.hidden = !this.hasUnsavedWork();
+                    const msg = saveAsCopy
+                        ? `Saved a copy of ${result.fileName} to Google Drive`
+                        : result.replacedMissingFile
+                            ? `Drive file was missing — saved ${result.fileName} as a new file`
+                            : `Saved ${result.fileName} to Google Drive`;
+                    this.showExportNotice(msg);
+                } catch (error) {
+                    const msg = error instanceof DriveError ? error.message : 'Could not save to Google Drive — use Save project file';
+                    this.showExportNotice(msg, true);
+                } finally {
+                    this.driveBusy = false;
+                    this.syncDriveUI();
+                }
+            }
+
+            updateDriveOpenWarning() {
+                const warning = document.getElementById('drive-open-unsaved');
+                if (!warning) return;
+                warning.hidden = !this.hasUnsavedWork();
+                const title = document.getElementById('drive-open-unsaved-title');
+                if (title) title.textContent = `“${this.projectName || 'Untitled'}” isn’t saved yet.`;
+            }
+
+            openDriveOpenModal() {
+                if (!this.isDriveConfigured()) return;
+                this.updateDriveOpenWarning();
+                this.openModal('drive-open-modal', 'drive-open-cancel');
+                this.loadDriveProjectList();
+            }
+
+            async loadDriveProjectList() {
+                const req = ++this.driveOpenRequest;
+                const loading = document.getElementById('drive-open-loading');
+                const errorWrap = document.getElementById('drive-open-error-wrap');
+                const errorText = document.getElementById('drive-open-error');
+                const empty = document.getElementById('drive-open-empty');
+                const list = document.getElementById('drive-open-list');
+                const refresh = document.getElementById('drive-open-refresh');
+                if (loading) loading.hidden = false;
+                if (errorWrap) errorWrap.hidden = true;
+                if (empty) empty.hidden = true;
+                if (list) {
+                    list.hidden = true;
+                    list.textContent = '';
+                }
+                if (refresh) refresh.hidden = true;
+
+                try {
+                    const token = await this.requestDriveAccessToken();
+                    const files = await this.listDriveProjectFiles(token);
+                    if (req !== this.driveOpenRequest) return;
+                    if (loading) loading.hidden = true;
+                    if (refresh) refresh.hidden = false;
+                    if (!files.length) {
+                        if (empty) empty.hidden = false;
+                        return;
+                    }
+                    if (list) {
+                        files.forEach((file) => {
+                            const row = document.createElement('button');
+                            row.type = 'button';
+                            row.className = 'drive-file-row';
+                            const nameSpan = document.createElement('span');
+                            nameSpan.className = 'drive-file-name';
+                            nameSpan.textContent = file.fileName;
+                            if (this.driveFile && file.fileId === this.driveFile.fileId) {
+                                const badge = document.createElement('span');
+                                badge.className = 'drive-file-badge';
+                                badge.textContent = 'Current';
+                                nameSpan.append(' ', badge);
+                            }
+                            const metaSpan = document.createElement('span');
+                            metaSpan.className = 'drive-file-meta';
+                            metaSpan.textContent = formatDriveTimeAgo(file.modifiedAt);
+                            row.append(nameSpan, metaSpan);
+                            row.addEventListener('click', () => this.openProjectFromDrive(file, row, metaSpan));
+                            list.appendChild(row);
+                        });
+                        list.hidden = false;
+                    }
+                } catch (error) {
+                    if (req !== this.driveOpenRequest) return;
+                    if (loading) loading.hidden = true;
+                    if (refresh) refresh.hidden = false;
+                    if (errorText) {
+                        errorText.textContent = error instanceof DriveError ? error.message : 'Could not load files from Google Drive';
+                    }
+                    if (errorWrap) errorWrap.hidden = false;
+                }
+            }
+
+            async openProjectFromDrive(file, rowEl, metaSpan) {
+                const list = document.getElementById('drive-open-list');
+                const errorWrap = document.getElementById('drive-open-error-wrap');
+                const errorText = document.getElementById('drive-open-error');
+                const rows = list ? [...list.querySelectorAll('.drive-file-row')] : [];
+                const prevMeta = metaSpan ? metaSpan.textContent : '';
+                rows.forEach((row) => { row.disabled = true; });
+                if (metaSpan) metaSpan.textContent = 'Opening…';
+                if (errorWrap) errorWrap.hidden = true;
+
+                try {
+                    const token = await this.requestDriveAccessToken();
+                    const text = await this.downloadDriveProjectFile(token, file.fileId);
+                    const data = JSON.parse(text);
+                    await this.importProjectData(data, {
+                        driveFile: {
+                            fileId: file.fileId,
+                            fileName: file.fileName,
+                            savedAt: file.modifiedAt || Date.now()
+                        },
+                        notice: `Opened ${file.fileName} from Google Drive`
+                    });
+                    this.closeModal('drive-open-modal');
+                } catch (error) {
+                    rows.forEach((row) => { row.disabled = false; });
+                    if (metaSpan) metaSpan.textContent = prevMeta;
+                    if (errorText) {
+                        errorText.textContent = error instanceof DriveError
+                            ? error.message
+                            : error instanceof SyntaxError
+                                ? 'This Google Drive file is not a valid SketchMotion project'
+                                : (error?.message || 'Could not open this Google Drive file');
+                    }
+                    if (errorWrap) errorWrap.hidden = false;
+                }
             }
 
             getExportBaseName() {
@@ -6822,7 +7362,7 @@ function tidyStroke(raw) {
                 reader.readAsText(file);
             }
 
-            importProjectData(data) {
+            importProjectData(data, options = {}) {
                 if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid project file');
                 const version = Number.parseInt(data.version, 10);
                 if (!Number.isInteger(version) || version < 2 || version > 7) throw new Error('This project version is not supported');
@@ -6831,13 +7371,13 @@ function tidyStroke(raw) {
                 const request = ++this.projectLoadRequest;
                 if (data.backgroundImage != null) {
                     return this.decodeBackgroundImage(data.backgroundImage).then(image => {
-                        if (request === this.projectLoadRequest) this.applyImportedProject(data, version, image);
+                        if (request === this.projectLoadRequest) this.applyImportedProject(data, version, image, options);
                     });
                 }
-                this.applyImportedProject(data, version, null);
+                this.applyImportedProject(data, version, null, options);
             }
 
-            applyImportedProject(data, version, backgroundImage) {
+            applyImportedProject(data, version, backgroundImage, options = {}) {
                 this.backgroundImage = backgroundImage;
                 this.backgroundImageRequest++;
 
@@ -6850,12 +7390,14 @@ function tidyStroke(raw) {
                 this.projectName = typeof data.name === 'string' && data.name.trim() ? data.name : 'Untitled';
                 if (data.width && data.height) this.resizeCanvas(data.width, data.height);
                 if (Array.isArray(data.palette)) { this.palette = data.palette; this.renderPalette(); }
+                this.driveFile = parseDriveFile(options.driveFile);
                 this.renderUI();
                 this.syncProjectNameUI();
                 this.renderCanvas();
                 this.fileSaved = true;
                 this.saveStorage(false);
-                this.showExportNotice(version < 7 ? 'Project upgraded and opened' : 'Project opened');
+                this.syncDriveUI();
+                this.showExportNotice(options.notice || (version < 7 ? 'Project upgraded and opened' : 'Project opened'));
             }
 
             setFlyoutExpanded(wrapperId, anchorId, expanded) {
@@ -6934,9 +7476,13 @@ function tidyStroke(raw) {
                 const menu = document.getElementById('file-menu');
                 const toggle = document.getElementById('file-menu-toggle');
                 if (!menu || !toggle) return;
+                if (open) {
+                    this.syncDriveUI();
+                    if (this.isDriveConfigured()) preloadGoogleIdentity().catch(() => {});
+                }
                 menu.hidden = !open;
                 toggle.setAttribute('aria-expanded', String(open));
-                if (open) this.positionHeaderMenu(menu, toggle, 280, 240, 'left');
+                if (open) this.positionHeaderMenu(menu, toggle, 280, 320, 'left');
                 if (returnFocus) toggle.focus();
             }
 
@@ -6950,6 +7496,9 @@ function tidyStroke(raw) {
                     new: () => this.requestNewAnimation(),
                     open: () => this.openProject(),
                     save: () => this.saveProject(),
+                    'drive-save': () => this.saveProjectToDrive(),
+                    'drive-save-copy': () => this.saveProjectToDrive({ saveAsCopy: true }),
+                    'drive-open': () => this.openDriveOpenModal(),
                     'whats-new': () => this.showWhatsNew(),
                     'getting-started': () => this.showWelcome(false),
                     shortcuts: () => this.toggleShortcuts()
@@ -7138,8 +7687,10 @@ function tidyStroke(raw) {
                 this.hideMotionHint();
                 this.updateThumbnails();
                 this.renderCanvas();
+                this.driveFile = null;
                 this.fileSaved = true;
                 this.saveStorage(false);
+                this.syncDriveUI();
                 this.guideStep = 'sample';
                 this.renderGuide();
             }
@@ -7203,13 +7754,25 @@ function tidyStroke(raw) {
                 const title = document.getElementById('new-unsaved-title');
                 if (title) title.textContent = `“${this.projectName || 'Untitled'}” isn’t saved as a file yet.`;
                 const saved = document.getElementById('new-saved');
-                if (saved) saved.hidden = unsaved || !this.newDialogWarned;
+                if (saved) {
+                    saved.hidden = unsaved || !this.newDialogWarned;
+                    saved.innerHTML = '';
+                    const icon = document.createElement('i');
+                    icon.className = 'fas fa-check';
+                    icon.setAttribute('aria-hidden', 'true');
+                    saved.append(icon, ' ', this.lastSaveTarget === 'drive'
+                        ? 'Saved to Google Drive. You can start a new animation.'
+                        : 'Saved as a file. You can start a new animation.');
+                }
             }
             closeModal(id) {
                 if (id === 'settings-modal') {
                     this.backgroundImageRequest++;
                     this.backgroundImageDraft = null;
                     this.backgroundImageLoading = false;
+                }
+                if (id === 'drive-open-modal') {
+                    this.driveOpenRequest++;
                 }
                 const modal = document.getElementById(id || 'custom-modal');
                 modal.style.display = 'none';
@@ -7241,8 +7804,10 @@ function tidyStroke(raw) {
                 this.renderUI();
                 this.syncProjectNameUI();
                 this.renderCanvas();
+                this.driveFile = null;
                 this.fileSaved = true;
                 this.saveStorage(false);
+                this.syncDriveUI();
             }
 
             groupSelection() {

@@ -279,6 +279,25 @@
         .file-storage { display: grid; gap: 7px; padding: 8px 12px 10px; }
         .file-storage .storage-label { margin: 0; font-size: 0.8rem; text-align: left; }
         .file-storage .storage-track { width: 100%; height: 6px; }
+        .file-drive-linked { display: flex; align-items: center; gap: 12px; padding: 2px 11px 8px 37px; font-size: 0.76rem; }
+        .file-drive-linked a, .file-drive-linked button { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; color: var(--pencil, var(--accent-blue)); font: inherit; cursor: pointer; text-decoration: none; }
+        .file-drive-linked a:hover, .file-drive-linked button:hover, .file-drive-linked a:focus-visible, .file-drive-linked button:focus-visible { text-decoration: underline; outline: none; }
+        .file-drive-linked button:disabled { opacity: 0.55; cursor: default; text-decoration: none; }
+        .file-drive-linked[hidden], .drive-only[hidden] { display: none; }
+        .modal-box.drive-open-box { width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; text-align: left; }
+        .drive-open-box .modal-title { margin-bottom: 2px; }
+        .drive-open-sub { margin: 0 0 14px; font-size: 0.85rem; color: var(--text-muted); }
+        .drive-open-status { margin: 12px 0; font-size: 0.9rem; color: var(--text-muted); line-height: 1.45; }
+        .drive-open-error { color: #ff6961; margin: 12px 0; font-size: 0.9rem; line-height: 1.45; }
+        .drive-open-list { display: grid; gap: 6px; max-height: 300px; overflow-y: auto; margin: 8px 0 14px; }
+        .drive-file-row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--border-panel); border-radius: 10px; background: var(--input-bg); color: var(--text-main); font: inherit; font-size: 0.88rem; text-align: left; cursor: pointer; }
+        .drive-file-row:hover, .drive-file-row:focus-visible { border-color: var(--accent-blue); background: var(--btn-hover); outline: none; }
+        .drive-file-row:disabled { opacity: 0.6; cursor: wait; }
+        .drive-file-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .drive-file-meta { font-size: 0.78rem; color: var(--text-muted); white-space: nowrap; flex: 0 0 auto; }
+        .drive-file-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 0.7rem; font-weight: 500; background: var(--pencil-soft, rgba(47, 107, 219, 0.16)); color: var(--pencil, var(--accent-blue)); vertical-align: middle; }
+        .drive-open-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+        .drive-open-status[hidden], .drive-open-list[hidden], #drive-open-error-wrap[hidden] { display: none; }
         /* What's new: a dot on File until the latest notes are read. */
         .has-news { position: relative; }
         .has-news::after { content: ""; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-blue); box-shadow: 0 0 0 2px var(--bg-panel); pointer-events: none; }
@@ -361,7 +380,7 @@
         .new-unsaved { display: grid; grid-template-columns: auto 1fr; gap: 12px; margin: 4px 0 14px; padding: 14px; border-radius: 12px; text-align: left; background: rgba(255, 196, 0, 0.1); border: 1px solid rgba(255, 196, 0, 0.45); font-size: 0.9rem; line-height: 1.45; }
         .new-unsaved > i { color: #ffc400; margin-top: 3px; }
         .new-unsaved strong { display: block; margin-bottom: 2px; }
-        .new-unsaved-actions { margin-top: 10px; }
+        .new-unsaved-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
         .new-saved { margin: 4px 0 14px; color: #3fb36b; font-size: 0.9rem; }
         .new-unsaved[hidden], .new-saved[hidden] { display: none; }
         /* Project: name, canvas size, background image and speed in one place. */
@@ -1251,7 +1270,7 @@
                 <div>
                     <strong id="new-unsaved-title">This animation isn’t saved as a file yet.</strong>
                     Starting a new animation replaces it in this browser, and it can’t be undone.
-                    <div class="new-unsaved-actions"><button type="button" class="btn-primary" id="new-save-first" onclick="app.saveProject()"><i class="fas fa-download" aria-hidden="true"></i> Save project file first</button></div>
+                    <div class="new-unsaved-actions"><button type="button" class="btn-primary" id="new-save-first" onclick="app.saveProject()"><i class="fas fa-download" aria-hidden="true"></i> Save project file first</button><button type="button" class="btn-ghost drive-only" id="new-save-drive-first" onclick="app.saveProjectToDrive()" hidden><i class="fas fa-cloud-upload-alt" aria-hidden="true"></i> Save to Drive</button></div>
                 </div>
             </div>
             <p class="new-saved" id="new-saved" hidden><i class="fas fa-check" aria-hidden="true"></i> Saved as a file. You can start a new animation.</p>
@@ -1262,6 +1281,35 @@
                 <button type="button" class="new-animation-option" onclick="app.confirmNewAnimation(1280, 720)"><span><strong>Wide animation</strong>For video and presentations</span><span>1280 × 720</span></button>
             </div>
             <div class="modal-btns"><button class="btn-ghost" onclick="app.closeModal('custom-modal')">Cancel</button></div>
+        </div>
+    </div>
+
+    <div id="drive-open-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="drive-open-title" aria-hidden="true" tabindex="-1">
+        <div class="modal-box drive-open-box" role="document">
+            <div class="modal-title" id="drive-open-title">Open from Google Drive</div>
+            <p class="drive-open-sub">My Drive › SketchMotion</p>
+            <div class="new-unsaved" id="drive-open-unsaved" hidden>
+                <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+                <div>
+                    <strong id="drive-open-unsaved-title">This animation isn’t saved yet.</strong>
+                    Opening another animation replaces it in this browser.
+                    <div class="new-unsaved-actions">
+                        <button type="button" class="btn-primary" id="drive-open-save-file" onclick="app.saveProject()"><i class="fas fa-download" aria-hidden="true"></i> Save project file first</button>
+                        <button type="button" class="btn-ghost" id="drive-open-save-drive" onclick="app.saveProjectToDrive()"><i class="fas fa-cloud-upload-alt" aria-hidden="true"></i> Save to Drive</button>
+                    </div>
+                </div>
+            </div>
+            <p class="drive-open-status" id="drive-open-loading" hidden>Loading your animations from Google Drive…</p>
+            <div id="drive-open-error-wrap" hidden>
+                <p class="drive-open-error" id="drive-open-error" role="alert"></p>
+                <button type="button" class="btn-ghost" id="drive-open-retry" onclick="app.loadDriveProjectList()">Try again</button>
+            </div>
+            <p class="drive-open-status" id="drive-open-empty" hidden>No SketchMotion animations found in Google Drive yet. Use <b>File › Save to Google Drive</b> to keep a copy in My Drive › SketchMotion.</p>
+            <div class="drive-open-list" id="drive-open-list" hidden></div>
+            <div class="drive-open-actions">
+                <button type="button" class="btn-ghost" id="drive-open-refresh" onclick="app.loadDriveProjectList()" hidden><i class="fas fa-sync-alt" aria-hidden="true"></i> Refresh</button>
+                <button type="button" class="btn-ghost" id="drive-open-cancel" onclick="app.closeModal('drive-open-modal')">Cancel</button>
+            </div>
         </div>
     </div>
 
@@ -1279,7 +1327,7 @@
                 <div>
                     <strong id="welcome-unsaved-title">This animation isn’t saved as a file yet.</strong>
                     Opening the sample replaces it in this browser.
-                    <div class="new-unsaved-actions"><button type="button" class="btn-primary" onclick="app.saveProject()"><i class="fas fa-download" aria-hidden="true"></i> Save project file first</button></div>
+                    <div class="new-unsaved-actions"><button type="button" class="btn-primary" onclick="app.saveProject()"><i class="fas fa-download" aria-hidden="true"></i> Save project file first</button><button type="button" class="btn-ghost drive-only" id="welcome-save-drive-first" onclick="app.saveProjectToDrive()" hidden><i class="fas fa-cloud-upload-alt" aria-hidden="true"></i> Save to Drive</button></div>
                 </div>
             </div>
             <div class="welcome-actions">
@@ -1307,6 +1355,7 @@
             <p class="whats-new-date">Updated 13 December 2026</p>
             <h3 class="whats-new-heading">New</h3>
             <ul class="whats-new-list">
+                <li><i class="fas fa-cloud-upload-alt" aria-hidden="true"></i><div><strong>Save to Google Drive</strong>Save and open animations straight from your own <b>My Drive › SketchMotion</b> folder in the <b>File</b> menu — no separate account needed. Later saves update the same file, or use <b>Save a copy</b> for a new version.</div></li>
                 <li><i class="fas fa-border-none" aria-hidden="true"></i><div><strong>Transparent PNG frames</strong><b>Export › Transparent PNG frames ZIP</b> downloads every frame with a clear background, ready to layer over video in another editor. Frame holds are kept in both PNG ZIP exports.</div></li>
                 <li><i class="fas fa-clone" aria-hidden="true"></i><div><strong>Clearer onion skin</strong>Onion skin now shows the lines and shapes inside the frames before and after, not just their outline. Tip: draw the scenery with <b>Behind</b> on, so it carries on to new frames and stays out of the onion skin.</div></li>
                 <li><i class="fas fa-layer-group" aria-hidden="true"></i><div><strong>Behind</strong>The Foreground and Background switch is now one <b>Behind</b> button, at the bottom of the tools. Turn it on to draw the background, behind the moving things. New frames start with the same background, so it carries on. For a background colour, turn on Behind and use Fill.</div></li>
@@ -1422,6 +1471,13 @@
                 <button class="export-menu-item" type="button" role="menuitem" onclick="app.runFileAction('new')"><i class="fas fa-plus" aria-hidden="true"></i><span>New animation…</span></button>
                 <button class="export-menu-item" type="button" role="menuitem" onclick="app.runFileAction('open')"><i class="fas fa-folder-open" aria-hidden="true"></i><span>Open project file…</span></button>
                 <button class="export-menu-item" type="button" role="menuitem" onclick="app.runFileAction('save')"><i class="fas fa-download" aria-hidden="true"></i><span>Save project file<small>Keep a copy, or hand it in</small></span></button>
+                <div class="export-menu-divider drive-only" id="file-drive-divider" role="separator" hidden></div>
+                <button class="export-menu-item drive-only" id="file-drive-save" type="button" role="menuitem" onclick="app.runFileAction('drive-save')" hidden><i class="fas fa-cloud-upload-alt" aria-hidden="true"></i><span><span id="file-drive-save-label">Save to Google Drive</span><small id="file-drive-save-sub">My Drive › SketchMotion</small></span></button>
+                <div class="file-drive-linked" id="file-drive-linked" hidden>
+                    <a id="file-drive-view" href="#" target="_blank" rel="noopener noreferrer"><i class="fas fa-external-link-alt" aria-hidden="true"></i> View in Drive</a>
+                    <button type="button" id="file-drive-copy" onclick="app.runFileAction('drive-save-copy')">Save a copy</button>
+                </div>
+                <button class="export-menu-item drive-only" id="file-drive-open" type="button" role="menuitem" onclick="app.runFileAction('drive-open')" hidden><i class="fas fa-cloud-download-alt" aria-hidden="true"></i><span>Open from Google Drive…<small>Projects saved by SketchMotion</small></span></button>
                 <div class="export-menu-divider" role="separator"></div>
                 <button class="export-menu-item" type="button" role="menuitem" onclick="app.runFileAction('getting-started')"><i class="fas fa-flag-checkered" aria-hidden="true"></i><span>Getting started<small>The 3 steps and a sample animation</small></span></button>
                 <button class="export-menu-item" type="button" role="menuitem" onclick="app.runFileAction('shortcuts')"><i class="fas fa-keyboard" aria-hidden="true"></i><span>Keyboard shortcuts</span><kbd class="menu-key" aria-hidden="true">?</kbd></button>

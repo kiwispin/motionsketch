@@ -6,6 +6,7 @@ For earlier work, see the [older documents](README.md#older-documents) and the g
 
 ## 13 December 2026
 
+- **Save to Google Drive** and **Open from Google Drive…** in the **File** menu let students save and reopen animations directly in their own `My Drive › SketchMotion` folder when a Google OAuth Client ID is configured, updating the linked file in place with **View in Drive** and **Save a copy** options.
 - **Transparent PNG frames ZIP** downloads every frame with a clear background for compositing in video editors such as DaVinci Resolve. Both PNG frames ZIP exports now expand frame holds so timing matches playback.
 
 ## 30 November 2026

@@ -7,6 +7,7 @@ export default defineConfig(({ mode }) => {
   return {
     base: portable ? './' : '/motionsketch/',
     plugins: portable ? [viteSingleFile()] : [],
+    define: portable ? { 'import.meta.env.VITE_GOOGLE_CLIENT_ID': JSON.stringify('') } : undefined,
     build: {
       outDir: portable ? 'dist-portable' : 'dist',
       emptyOutDir: true,
