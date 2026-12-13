@@ -10,7 +10,7 @@ A browser-based animation app for the classroom. Students aged 11–14 draw fram
 - **Animating:** frames with holds, onion skin, and Motion paths that move artwork between keys.
 - **Backgrounds:** with **Behind** on, students work on the background. New frames start with a copy of it.
 - **Saving:** the current project saves itself in the browser. **File › Save project file** downloads it as JSON.
-- **Exporting:** GIF, WebM video, PNG, transparent PNG, SVG, and a ZIP of PNG frames.
+- **Exporting:** GIF, WebM video, PNG, transparent PNG, SVG, and a ZIP of PNG frames (opaque or transparent).
 
 ## Start here
 

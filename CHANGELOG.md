@@ -4,6 +4,10 @@ Changes from 30 October 2026, newest first. Dates are commit dates, and each ent
 
 For earlier work, see the [older documents](README.md#older-documents) and the git history. Most changes students will notice are also in **What's new** in the app.
 
+## 13 December 2026
+
+- **Transparent PNG frames ZIP** downloads every frame with a clear background for compositing in video editors such as DaVinci Resolve. Both PNG frames ZIP exports now expand frame holds so timing matches playback.
+
 ## 30 November 2026
 
 - **Fill works on top of a filled background.** Only lines are edges now. New fills go above earlier ones, and an existing fill is recoloured only if it was made for that area. (`7730dcf`)

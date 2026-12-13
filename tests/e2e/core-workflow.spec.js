@@ -79,7 +79,7 @@ test('downloads a PNG frame and an editable project file', async ({ page }, test
   const chooseExport = async (name) => {
     await exportMenu.click();
     await expect(exportMenu).toHaveAttribute('aria-expanded', 'true');
-    return page.getByRole('menuitem', { name }).click();
+    return page.getByRole('menuitem', { name, exact: true }).click();
   };
 
   const [png] = await Promise.all([
@@ -105,6 +105,12 @@ test('downloads a PNG frame and an editable project file', async ({ page }, test
     chooseExport('PNG frames ZIP')
   ]);
   expect(pngSequence.suggestedFilename()).toBe('Untitled-png-sequence.zip');
+
+  const [transparentPngSequence] = await Promise.all([
+    page.waitForEvent('download'),
+    chooseExport('Transparent PNG frames ZIP')
+  ]);
+  expect(transparentPngSequence.suggestedFilename()).toBe('Untitled-transparent-png-sequence.zip');
 
   if (testInfo.project.name !== 'webkit') {
     const [webm] = await Promise.all([

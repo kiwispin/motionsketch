@@ -230,7 +230,7 @@
         .export-menu {
             position: fixed;
             z-index: 240;
-            width: min(212px, calc(100vw - 16px));
+            width: min(248px, calc(100vw - 16px));
             max-height: calc(100vh - 16px);
             overflow-y: auto;
             padding: 6px;
@@ -1304,9 +1304,10 @@
     <div id="whats-new-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="whats-new-title" aria-hidden="true" tabindex="-1">
         <div class="modal-box whats-new-box" role="document">
             <div class="modal-title" id="whats-new-title">What’s new in SketchMotion</div>
-            <p class="whats-new-date">Updated 26 November 2026</p>
+            <p class="whats-new-date">Updated 13 December 2026</p>
             <h3 class="whats-new-heading">New</h3>
             <ul class="whats-new-list">
+                <li><i class="fas fa-border-none" aria-hidden="true"></i><div><strong>Transparent PNG frames</strong><b>Export › Transparent PNG frames ZIP</b> downloads every frame with a clear background, ready to layer over video in another editor. Frame holds are kept in both PNG ZIP exports.</div></li>
                 <li><i class="fas fa-clone" aria-hidden="true"></i><div><strong>Clearer onion skin</strong>Onion skin now shows the lines and shapes inside the frames before and after, not just their outline. Tip: draw the scenery with <b>Behind</b> on, so it carries on to new frames and stays out of the onion skin.</div></li>
                 <li><i class="fas fa-layer-group" aria-hidden="true"></i><div><strong>Behind</strong>The Foreground and Background switch is now one <b>Behind</b> button, at the bottom of the tools. Turn it on to draw the background, behind the moving things. New frames start with the same background, so it carries on. For a background colour, turn on Behind and use Fill.</div></li>
                 <li><i class="fas fa-hand-point-up" aria-hidden="true"></i><div><strong>Smudge</strong>A new brush for blending colours. Choose <b>Smudge</b> under Brushes, or press <kbd>S</kbd>, then drag from one colour into another. <b>Carry</b> sets how far the colour is dragged, and <b>Softness</b> how soft the edges are.</div></li>
@@ -1463,6 +1464,7 @@
                     <button class="export-menu-item" type="button" role="menuitem" onclick="app.runExport('transparent-png')"><i class="fas fa-border-none"></i> Transparent PNG</button>
                     <button class="export-menu-item" type="button" role="menuitem" onclick="app.runExport('svg')"><i class="fas fa-bezier-curve"></i> SVG artwork</button>
                     <button class="export-menu-item" type="button" role="menuitem" onclick="app.runExport('png-sequence')"><i class="fas fa-file-archive"></i> PNG frames ZIP</button>
+                    <button class="export-menu-item" type="button" role="menuitem" onclick="app.runExport('transparent-png-sequence')"><i class="fas fa-border-none"></i> Transparent PNG frames ZIP</button>
                 </div>
             </div>
         </div>

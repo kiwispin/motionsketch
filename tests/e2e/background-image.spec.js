@@ -132,6 +132,11 @@ test('PNG, SVG, ZIP and GIF source frames include the image; Transparent PNG omi
   for (const file of Object.values(zip.files)) {
     expect(await pixel(page, `data:image/png;base64,${await file.async('base64')}`)).toEqual([255, 0, 0, 255]);
   }
+  const transparentZip = await JSZip.loadAsync(await download(page, () => app.exportPNGSequence(true)));
+  expect(Object.keys(transparentZip.files)).toHaveLength(2);
+  for (const file of Object.values(transparentZip.files)) {
+    expect(await pixel(page, `data:image/png;base64,${await file.async('base64')}`)).toEqual([0, 0, 0, 0]);
+  }
   await page.evaluate(() => { window.gifshot.createGIF = options => { window.backgroundGifFrames = options.images; }; app.exportGIF(); });
   await page.waitForFunction(() => window.backgroundGifFrames?.length === 2);
   for (const source of await page.evaluate(() => window.backgroundGifFrames)) expect(await pixel(page, source)).toEqual([255, 0, 0, 255]);

@@ -13,7 +13,7 @@ const BACKGROUND_IMAGE_MAX_PIXELS = 16_000_000;
 // history stays small.
 const HISTORY_LIMIT = 100;
 // Bump when the What's new notes change, so the dot shows again.
-const WHATS_NEW_VERSION = '2026-11-26';
+const WHATS_NEW_VERSION = '2026-12-13';
 const GUIDE_KEY = 'motionSketchGuide';
 const ONION_BEFORE_TINT = '#2f6bff';
 const ONION_AFTER_TINT = '#19a35b';
@@ -6523,8 +6523,10 @@ function tidyStroke(raw) {
                 this.showExportNotice('SVG exported');
             }
 
-            async exportPNGSequence() {
+            async exportPNGSequence(transparent = false) {
                 const total = this.frames.length;
+                const totalOutputFrames = this.frames.reduce((sum, frame) => sum + this.getFrameHold(frame), 0);
+                const padDigits = Math.max(3, String(totalOutputFrames).length);
                 const tempC = document.createElement('canvas');
                 tempC.width = this.canvasWidth;
                 tempC.height = this.canvasHeight;
@@ -6533,25 +6535,32 @@ function tidyStroke(raw) {
 
                 try {
                     const exportBaseName = this.getExportBaseName();
+                    let outputIndex = 0;
                     this.setExportProgress(`Preparing frame 1 of ${total}…`);
                     for (let index = 0; index < total; index++) {
-                        this.renderFrameToContext(tCtx, this.frames[index]);
+                        const frame = this.frames[index];
+                        const hold = this.getFrameHold(frame);
+                        this.renderFrameToContext(tCtx, frame, transparent);
                         const image = await new Promise((resolve) => tempC.toBlob(resolve, 'image/png'));
                         if (!image) throw new Error('PNG encoding failed');
-                        zip.file(`${exportBaseName}-frame-${String(index + 1).padStart(3, '0')}.png`, image);
+                        const bytes = new Uint8Array(await image.arrayBuffer());
+                        for (let tick = 0; tick < hold; tick++) {
+                            outputIndex += 1;
+                            zip.file(`${exportBaseName}-frame-${String(outputIndex).padStart(padDigits, '0')}.png`, bytes);
+                        }
                         this.setExportProgress(`Preparing frame ${index + 1} of ${total}…`);
                     }
 
-                    this.setExportProgress('Packing PNG sequence…');
+                    this.setExportProgress(`Packing ${transparent ? 'transparent ' : ''}PNG sequence…`);
                     const archive = await zip.generateAsync({ type: 'blob' });
                     const url = URL.createObjectURL(archive);
                     const link = document.createElement('a');
                     link.href = url;
-                    link.download = `${exportBaseName}-png-sequence.zip`;
+                    link.download = `${exportBaseName}${transparent ? '-transparent' : ''}-png-sequence.zip`;
                     link.click();
                     setTimeout(() => URL.revokeObjectURL(url), 0);
                     this.setExportProgress('', false);
-                    this.showExportNotice(`${total} PNG frame${total === 1 ? '' : 's'} exported`);
+                    this.showExportNotice(`${outputIndex} ${transparent ? 'transparent ' : ''}PNG frame${outputIndex === 1 ? '' : 's'} exported`);
                 } catch (error) {
                     console.error('PNG sequence export failed', error);
                     this.setExportProgress('', false);
@@ -6912,7 +6921,7 @@ function tidyStroke(raw) {
                 if (!menu || !toggle) return;
                 menu.hidden = !open;
                 toggle.setAttribute('aria-expanded', String(open));
-                if (open) this.positionHeaderMenu(menu, toggle, 212, 260);
+                if (open) this.positionHeaderMenu(menu, toggle, 248, 300);
                 if (returnFocus) toggle.focus();
             }
 
@@ -7173,7 +7182,8 @@ function tidyStroke(raw) {
                     png: () => this.exportFrame(),
                     'transparent-png': () => this.exportFrame(true),
                     svg: () => this.exportSVG(),
-                    'png-sequence': () => this.exportPNGSequence()
+                    'png-sequence': () => this.exportPNGSequence(),
+                    'transparent-png-sequence': () => this.exportPNGSequence(true)
                 }[format])?.();
             }
 
