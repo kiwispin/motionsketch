@@ -55,7 +55,7 @@ test('New warns when the animation is not saved as a file, and Save project file
     page.waitForEvent('download'),
     page.getByRole('button', { name: 'Save project file first' }).click()
   ]);
-  expect(file.suggestedFilename()).toBe('Bouncing ball.json');
+  expect(file.suggestedFilename()).toBe('Bouncing ball.skm');
   await expect(page.locator('#new-unsaved')).toBeHidden();
   await expect(page.locator('#new-saved')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -145,7 +145,7 @@ test('What’s new is in the File menu, with a dot until it has been read', asyn
 
   const dialog = page.getByRole('dialog', { name: 'What’s new in SketchMotion' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('strong')).toHaveText(['Save to Google Drive', 'Transparent PNG frames', 'Clearer onion skin', 'Behind', 'Smudge', 'Change brush size quickly', 'A tidier settings panel', 'Hold to tidy a shape', 'Smoother curves', 'A tidier timeline', 'Getting started', 'Keyboard shortcuts', 'Fits smaller windows', 'Backspace is safer', 'A fresh look', 'More room to draw', 'Truck is now Motion', 'A File menu', 'A safer New', 'One place for your project']);
+  await expect(dialog.locator('strong')).toHaveText(['Much smaller project files', 'Save to Google Drive', 'Transparent PNG frames', 'Clearer onion skin', 'Behind', 'Smudge', 'Change brush size quickly', 'A tidier settings panel', 'Hold to tidy a shape', 'Smoother curves', 'A tidier timeline', 'Getting started', 'Keyboard shortcuts', 'Fits smaller windows', 'Backspace is safer', 'A fresh look', 'More room to draw', 'Truck is now Motion', 'A File menu', 'A safer New', 'One place for your project']);
   await expect(page.locator('#whats-new-close')).toBeFocused();
   await page.getByRole('button', { name: 'Got it' }).click();
   await expect(dialog).toBeHidden();

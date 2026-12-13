@@ -1,21 +1,29 @@
 import { expect, test } from '@playwright/test';
+import JSZip from 'jszip';
 
 const TEST_CLIENT_ID = 'test-client.apps.googleusercontent.com';
 
-function parseMultipart(bodyText, contentType) {
+function parseMultipart(buf, contentType) {
   const match = /boundary=([^\s;]+)/i.exec(contentType || '');
-  if (!match) return null;
-  const boundary = match[1];
-  const parts = bodyText.split(`--${boundary}`).slice(1, -1);
-  if (parts.length < 2) return null;
-  const extractBody = (raw) => {
-    const idx = raw.indexOf('\r\n\r\n');
-    const body = idx >= 0 ? raw.slice(idx + 4) : raw;
-    return body.replace(/\r\n$/, '');
+  if (!match || !buf) return null;
+  const delim = Buffer.from(`--${match[1]}`);
+  const headerEnd = Buffer.from('\r\n\r\n');
+  const first = buf.indexOf(delim);
+  if (first < 0) return null;
+  const second = buf.indexOf(delim, first + delim.length);
+  if (second < 0) return null;
+  const third = buf.indexOf(delim, second + delim.length);
+  if (third < 0) return null;
+  const sliceBody = (part) => {
+    const idx = part.indexOf(headerEnd);
+    const body = idx >= 0 ? part.subarray(idx + 4) : part;
+    return body.length >= 2 && body[body.length - 2] === 13 && body[body.length - 1] === 10
+      ? body.subarray(0, body.length - 2)
+      : body;
   };
   return {
-    metadata: JSON.parse(extractBody(parts[0])),
-    content: extractBody(parts[1])
+    metadata: JSON.parse(sliceBody(buf.subarray(first + delim.length, second)).toString('utf8')),
+    content: sliceBody(buf.subarray(second + delim.length, third))
   };
 }
 
@@ -83,12 +91,12 @@ async function setupDriveMock(page, options = {}) {
       if (!session) {
         return route.fulfill({ status: 404, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { message: 'Session not found' } }) });
       }
-      const content = req.postData() || '';
+      const content = req.postDataBuffer() || Buffer.alloc(0);
       const id = session.fileId || `drive-file-${state.nextId++}`;
       const existing = state.files.get(id);
       state.files.set(id, {
         id,
-        name: session.metadata.name || existing?.name || 'Untitled.json',
+        name: session.metadata.name || existing?.name || 'Untitled.skm',
         parents: session.metadata.parents || existing?.parents || [],
         appProperties: session.metadata.appProperties || existing?.appProperties || {},
         content,
@@ -176,12 +184,12 @@ async function setupDriveMock(page, options = {}) {
           body: ''
         });
       }
-      const parsed = parseMultipart(req.postData() || '', req.headers()['content-type']);
+      const parsed = parseMultipart(req.postDataBuffer(), req.headers()['content-type']);
       const id = targetId || `drive-file-${state.nextId++}`;
       const existing = state.files.get(id);
       state.files.set(id, {
         id,
-        name: parsed.metadata.name || existing?.name || 'Untitled.json',
+        name: parsed.metadata.name || existing?.name || 'Untitled.skm',
         parents: parsed.metadata.parents || existing?.parents || [],
         appProperties: parsed.metadata.appProperties || existing?.appProperties || {},
         content: parsed.content,
@@ -244,15 +252,16 @@ test('saves to My Drive › SketchMotion, links the file across reload, updates 
   await expect(page.locator('#file-drive-linked')).toBeHidden();
   await page.getByRole('menuitem', { name: /Save to Google Drive/ }).click();
 
-  await expect(page.locator('#save-indicator')).toContainText('Saved Rocket.json to Google Drive');
+  await expect(page.locator('#save-indicator')).toContainText('Saved Rocket.skm to Google Drive');
   expect(state.folders).toEqual([{ id: 'folder-1', name: 'SketchMotion' }]);
   expect(state.files.size).toBe(1);
 
   const saved = state.files.get('drive-file-1');
-  expect(saved.name).toBe('Rocket.json');
+  expect(saved.name).toBe('Rocket.skm');
   expect(saved.parents).toEqual(['folder-1']);
   expect(saved.appProperties).toEqual({ sketchmotionProject: 'true' });
-  expect(JSON.parse(saved.content).version).toBe(7);
+  const savedZip = await JSZip.loadAsync(saved.content);
+  expect(JSON.parse(await savedZip.file('project.json').async('text')).version).toBe(8);
   expect(await page.evaluate(() => window.app.hasUnsavedWork())).toBe(false);
 
   // View in Drive + Save a copy appear in the File menu once linked
@@ -272,15 +281,15 @@ test('saves to My Drive › SketchMotion, links the file across reload, updates 
   await page.evaluate(() => window.app.setProjectName('Rocket v2'));
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: /Save to Google Drive/ }).click();
-  await expect(page.locator('#save-indicator')).toContainText('Saved Rocket v2.json to Google Drive');
+  await expect(page.locator('#save-indicator')).toContainText('Saved Rocket v2.skm to Google Drive');
   expect(state.files.size).toBe(1);
-  expect(state.files.get('drive-file-1').name).toBe('Rocket v2.json');
+  expect(state.files.get('drive-file-1').name).toBe('Rocket v2.skm');
   expect(state.requests.some((r) => r.method === 'PATCH' && r.pathname === '/upload/drive/v3/files/drive-file-1')).toBe(true);
 
   // Save a copy creates a separate Drive file
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.locator('#file-drive-copy').click();
-  await expect(page.locator('#save-indicator')).toContainText('Saved a copy of Rocket v2.json to Google Drive');
+  await expect(page.locator('#save-indicator')).toContainText('Saved a copy of Rocket v2.skm to Google Drive');
   expect(state.files.size).toBe(2);
   expect(await page.evaluate(() => window.app.driveFile?.fileId)).toBe('drive-file-2');
 
@@ -288,7 +297,7 @@ test('saves to My Drive › SketchMotion, links the file across reload, updates 
   state.files.delete('drive-file-2');
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: /Save to Google Drive/ }).click();
-  await expect(page.locator('#save-indicator')).toContainText('Drive file was missing — saved Rocket v2.json as a new file');
+  await expect(page.locator('#save-indicator')).toContainText('Drive file was missing — saved Rocket v2.skm as a new file');
   expect(state.files.has('drive-file-3')).toBe(true);
 });
 
@@ -306,16 +315,17 @@ test('uses resumable upload for large projects exceeding the multipart limit', a
   }, TEST_CLIENT_ID);
 
   await page.evaluate(() => window.app.saveProjectToDrive());
-  await expect(page.locator('#save-indicator')).toContainText('Saved LargeAnim.json to Google Drive');
+  await expect(page.locator('#save-indicator')).toContainText('Saved LargeAnim.skm to Google Drive');
   expect(state.requests.some((r) => r.method === 'POST' && r.search.includes('uploadType=resumable'))).toBe(true);
   expect(state.requests.some((r) => r.method === 'PUT' && r.pathname.startsWith('/upload/drive/v3/files/session/'))).toBe(true);
-  expect(JSON.parse(state.files.get('drive-file-1').content).name).toBe('LargeAnim');
+  const largeZip = await JSZip.loadAsync(state.files.get('drive-file-1').content);
+  expect(JSON.parse(await largeZip.file('project.json').async('text')).name).toBe('LargeAnim');
 });
 
-test('Open from Google Drive lists SketchMotion files, warns on unsaved edits, opens and links project, and New clears link', async ({ page }) => {
-  const sampleProject = {
+test('Open from Google Drive lists SketchMotion files, warns on unsaved edits, opens and links .skm, keeps legacy .json unlinked, and New clears link', async ({ page }) => {
+  const makeProject = (name) => ({
     version: 7,
-    name: 'Cloud Star',
+    name,
     fps: 10,
     width: 800,
     height: 600,
@@ -327,29 +337,40 @@ test('Open from Google Drive lists SketchMotion files, warns on unsaved edits, o
       }
     ],
     motionTracks: []
-  };
+  });
+
+  const skmZip = new JSZip();
+  skmZip.file('project.json', JSON.stringify(makeProject('Cloud Star')));
+  const skmBuffer = await skmZip.generateAsync({ type: 'nodebuffer' });
 
   const state = await setupDriveMock(page);
   state.files.set('cloud-1', {
     id: 'cloud-1',
-    name: 'Cloud Star.json',
+    name: 'Cloud Star.skm',
     modifiedTime: new Date(Date.now() - 120_000).toISOString(),
     appProperties: { sketchmotionProject: 'true' },
-    content: JSON.stringify(sampleProject)
+    content: skmBuffer
+  });
+  state.files.set('legacy-1', {
+    id: 'legacy-1',
+    name: 'Old Star.json',
+    modifiedTime: new Date(Date.now() - 240_000).toISOString(),
+    appProperties: { sketchmotionProject: 'true' },
+    content: Buffer.from(JSON.stringify(makeProject('Old Star')))
   });
   state.files.set('other-skf', {
     id: 'other-skf',
     name: 'Model.skf',
     modifiedTime: new Date().toISOString(),
     appProperties: {},
-    content: ''
+    content: Buffer.alloc(0)
   });
   state.files.set('other-app-json', {
     id: 'other-app-json',
     name: 'Legacy.json',
     modifiedTime: new Date().toISOString(),
     appProperties: { sketchforgeProject: 'true' },
-    content: '{}'
+    content: Buffer.from('{}')
   });
 
   await page.goto('/');
@@ -371,12 +392,28 @@ test('Open from Google Drive lists SketchMotion files, warns on unsaved edits, o
   await expect(page.locator('#drive-open-unsaved')).toBeVisible();
   await expect(page.locator('#drive-open-unsaved-title')).toHaveText('“Local Draft” isn’t saved yet.');
 
-  // Only SketchMotion .json projects appear
-  await expect(dialog.locator('.drive-file-row .drive-file-name')).toHaveText(['Cloud Star.json']);
+  // Only SketchMotion .skm and legacy .json projects appear
+  await expect(dialog.locator('.drive-file-row .drive-file-name')).toHaveText(['Cloud Star.skm', 'Old Star.json']);
 
-  await dialog.locator('.drive-file-row').first().click();
+  // Opening legacy .json works without linking or overwriting it on the next Drive save
+  await dialog.locator('.drive-file-row').nth(1).click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator('#save-indicator')).toContainText('Opened Cloud Star.json from Google Drive');
+  await expect(page.locator('#save-indicator')).toContainText('Opened Old Star.json from Google Drive');
+  expect(await page.evaluate(() => ({ name: window.app.projectName, driveFile: window.app.driveFile }))).toEqual({
+    name: 'Old Star',
+    driveFile: null
+  });
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: /Save to Google Drive/ }).click();
+  await expect(page.locator('#save-indicator')).toContainText('Saved Old Star.skm to Google Drive');
+  expect(state.files.has('legacy-1')).toBe(true);
+
+  // Opening .skm links cloud-1 so the next save updates it via PATCH
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: /Open from Google Drive/ }).click();
+  await dialog.locator('.drive-file-row', { hasText: 'Cloud Star.skm' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#save-indicator')).toContainText('Opened Cloud Star.skm from Google Drive');
 
   expect(await page.evaluate(() => ({
     name: window.app.projectName,
@@ -395,7 +432,7 @@ test('Open from Google Drive lists SketchMotion files, warns on unsaved edits, o
   // Next save updates cloud-1 via PATCH
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: /Save to Google Drive/ }).click();
-  await expect(page.locator('#save-indicator')).toContainText('Saved Cloud Star.json to Google Drive');
+  await expect(page.locator('#save-indicator')).toContainText('Saved Cloud Star.skm to Google Drive');
   expect(state.requests.some((r) => r.method === 'PATCH' && r.pathname === '/upload/drive/v3/files/cloud-1')).toBe(true);
 
   // Starting a New animation clears the Drive file link
@@ -477,7 +514,7 @@ test('reports Drive sign-in cancellation, quota/permission errors, offline, and 
   expect(await page.evaluate(() => window.app.driveToken)).toBeNull();
 
   await page.evaluate(() => window.app.saveProjectToDrive());
-  await expect(page.locator('#save-indicator')).toContainText('Saved Untitled.json to Google Drive');
+  await expect(page.locator('#save-indicator')).toContainText('Saved Untitled.skm to Google Drive');
   expect(await page.evaluate(() => window.__driveTokenCalls)).toBe(callsBefore401 + 1);
   expect(state.files.size).toBe(1);
 });

@@ -9,7 +9,7 @@ A browser-based animation app for the classroom. Students aged 11–14 draw fram
 - **Drawing:** brush, pencil, marker, highlighter, Smudge, eraser, Fill, text and shapes. Holding still at the end of a brush line tidies it into a shape.
 - **Animating:** frames with holds, onion skin, and Motion paths that move artwork between keys.
 - **Backgrounds:** with **Behind** on, students work on the background. New frames start with a copy of it.
-- **Saving:** the current project saves itself in the browser. **File › Save project file** downloads it as JSON, and when configured, **File › Save to Google Drive** saves and opens projects in `My Drive › SketchMotion`.
+- **Saving:** the current project saves itself in the browser. **File › Save project file** downloads a compact `.skm` file (and still opens older `.json` files), and when configured, **File › Save to Google Drive** saves and opens projects in `My Drive › SketchMotion`.
 - **Exporting:** GIF, WebM video, PNG, transparent PNG, SVG, and a ZIP of PNG frames (opaque or transparent).
 
 ## Start here

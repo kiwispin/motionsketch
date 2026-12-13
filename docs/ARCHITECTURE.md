@@ -69,15 +69,13 @@ Each **frame** has:
 
 ## Saving and file versions
 
-- **Autosave:** `saveStorage` waits one second, then saves the project to IndexedDB (database `SketchMotionDB`, store `projects`, key `currentProject`). **There's one project per browser,** so New, Open and the sample replace it.
-- **Project files:** `saveProject` downloads the same data as JSON, without the autosave's `savedToFile` flag.
+- **Autosave:** `saveStorage` waits one second, then saves compact version-8 project JSON to IndexedDB (database `SketchMotionDB`, store `projects`, key `currentProject`). **There's one project per browser,** so New, Open and the sample replace it.
+- **Project files:** `saveProject` and `saveProjectToDrive` package the compact version-8 `project.json` (plus any `backgroundImage` as raw binary under `media/`) inside a DEFLATE-compressed `.skm` ZIP archive, without the autosave's `savedToFile` or `driveFile` metadata.
 - **Storage meter:** its 100 MB is only what the meter measures against. It isn't a limit.
 - **Preferences** are in `localStorage`: `motionSketchTheme`, `motionSketchGuide` and `motionSketchWhatsNew`. It can be blocked, so every read and write needs a `try`/`catch`.
 - **Reference images** from Drawing Aids aren't saved.
 
-Project files are currently **version 7**. `importProjectData` opens versions 2 to 7 and refuses anything else. `normalizeFrames` updates older data: it copies old shared backgrounds into each frame, and converts old eraser strokes and eraser marks.
-
-**Avoid raising the version unless you have to.** Older copies of the app, such as saved portable copies, can't open files with a newer version number. Smudge and Behind were both added without changing it.
+Project files are currently **version 8** (`.skm` ZIP packages with delta-packed coordinates, `paperPool` background deduplication, and non-duplicated `compactMotion` tracks). `parseProjectBytes` + `importProjectData` open both `.skm` packages and legacy `.json` files (versions 2 to 8) and refuse anything else. `expandCompactProjectData` and `normalizeFrames` unpack version 8 data and upgrade older projects transparently.
 
 ## Drawing on screen
 

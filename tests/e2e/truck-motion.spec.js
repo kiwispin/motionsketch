@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import fs from 'node:fs/promises';
+import JSZip from 'jszip';
 
 async function seedFrames(page, count = 10, strokes = [{ x: 120, y: 120 }]) {
   await page.evaluate(({ count: frameCount, strokes: points }) => {
@@ -284,11 +285,14 @@ test('Truck creates independent tracks for multiple objects and saves them', asy
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: /Save project file/ }).click();
   const download = await downloadPromise;
-  const saved = JSON.parse(await fs.readFile(await download.path(), 'utf8'));
+  const savedBytes = await fs.readFile(await download.path());
+  const savedZip = await JSZip.loadAsync(savedBytes);
+  const saved = JSON.parse(await savedZip.file('project.json').async('text'));
   expect(saved.motionTracks).toHaveLength(2);
   expect(saved.frames).toHaveLength(6);
-  await page.evaluate((data) => window.app.importProjectData(data), saved);
-  await expect.poll(() => page.evaluate(() => window.app.motionTracks.length)).toBe(2);
+  await page.evaluate(() => window.app.confirmNewAnimation());
+  await page.locator('#file-input').setInputFiles({ name: 'motion.skm', mimeType: 'application/octet-stream', buffer: savedBytes });
+  await expect.poll(() => page.evaluate(() => ({ tracks: window.app.motionTracks.length, strokes: window.app.frames[2]?.strokes.length }))).toEqual({ tracks: 2, strokes: 2 });
   await page.waitForTimeout(1200);
   await page.reload();
   await page.waitForFunction(() => window.app && window.app.motionTracks?.length === 2);

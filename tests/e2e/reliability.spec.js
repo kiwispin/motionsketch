@@ -986,7 +986,7 @@ test('project name is editable, persisted, and used for the save filename', asyn
     page.waitForEvent('download'),
     page.evaluate(() => window.app.saveProject())
   ]);
-  expect(download.suggestedFilename()).toBe('My Beach Scene.json');
+  expect(download.suggestedFilename()).toBe('My Beach Scene.skm');
 
   const frameDownload = await Promise.all([
     page.waitForEvent('download'),

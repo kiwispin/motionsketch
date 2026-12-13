@@ -13,14 +13,15 @@ const BACKGROUND_IMAGE_MAX_PIXELS = 16_000_000;
 // history stays small.
 const HISTORY_LIMIT = 100;
 // Bump when the What's new notes change, so the dot shows again.
-const WHATS_NEW_VERSION = '2026-12-13b';
+const WHATS_NEW_VERSION = '2026-12-14';
 const GUIDE_KEY = 'motionSketchGuide';
 const ONION_BEFORE_TINT = '#2f6bff';
 const ONION_AFTER_TINT = '#19a35b';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const DRIVE_FOLDER_NAME = 'SketchMotion';
 const DRIVE_FOLDER_MIME = 'application/vnd.google-apps.folder';
-const DRIVE_PROJECT_MIME = 'application/json';
+const DRIVE_PROJECT_MIME = 'application/octet-stream';
+const DRIVE_JSON_MIME = 'application/json';
 const DRIVE_GIS_SRC = 'https://accounts.google.com/gsi/client';
 const DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
@@ -401,7 +402,11 @@ function driveFileViewUrl(fileId) {
 }
 
 function isDriveProjectFileName(fileName) {
-  return /\.json$/i.test(String(fileName || '').trim());
+  return /\.(skm|json)$/i.test(String(fileName || '').trim());
+}
+
+function isSkmFileName(fileName) {
+  return /\.skm$/i.test(String(fileName || '').trim());
 }
 
 function formatDriveTimeAgo(timestamp) {
@@ -418,19 +423,284 @@ function formatDriveTimeAgo(timestamp) {
   return new Date(ts).toLocaleDateString();
 }
 
-function buildDriveMultipartBody(metadata, content, boundary) {
-  return [
+function buildDriveMultipartBytes(metadata, contentBytes, boundary, mimeType = DRIVE_PROJECT_MIME) {
+  const enc = new TextEncoder();
+  const head = enc.encode([
     `--${boundary}`,
     'Content-Type: application/json; charset=UTF-8',
     '',
     JSON.stringify(metadata),
     `--${boundary}`,
-    `Content-Type: ${DRIVE_PROJECT_MIME}`,
+    `Content-Type: ${mimeType}`,
     '',
-    content,
-    `--${boundary}--`,
     ''
-  ].join('\r\n');
+  ].join('\r\n'));
+  const tail = enc.encode(`\r\n--${boundary}--\r\n`);
+  const out = new Uint8Array(head.length + contentBytes.byteLength + tail.length);
+  out.set(head, 0);
+  out.set(contentBytes, head.length);
+  out.set(tail, head.length + contentBytes.byteLength);
+  return out;
+}
+
+// Compact project packing (version 8): delta-encodes coordinates as integer
+// tenths of a pixel and omits default stroke fields while remaining lossless
+// to 0.1 px so saved files and browser storage stay small.
+function roundNum(value, decimals = 1) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  const factor = 10 ** decimals;
+  return Math.round(num * factor) / factor;
+}
+
+function packXY(points) {
+  let lx = 0;
+  let ly = 0;
+  const out = [];
+  for (let i = 0; i < points.length; i++) {
+    const ix = Math.round((Number(points[i].x) || 0) * 10);
+    const iy = Math.round((Number(points[i].y) || 0) * 10);
+    out.push(ix - lx, iy - ly);
+    lx = ix;
+    ly = iy;
+  }
+  return out;
+}
+
+function unpackXY(dxy) {
+  let lx = 0;
+  let ly = 0;
+  const pts = [];
+  for (let i = 0; i < dxy.length; i += 2) {
+    lx += dxy[i];
+    ly += dxy[i + 1];
+    pts.push({ x: lx / 10, y: ly / 10 });
+  }
+  return pts;
+}
+
+function packPoints(points) {
+  const packed = { xy: packXY(points) };
+  let hasP = false;
+  let hasC = false;
+  const m = [];
+  for (let i = 0; i < points.length; i++) {
+    const pt = points[i];
+    if (pt.p !== undefined && Math.round(pt.p * 100) !== 50) hasP = true;
+    if (pt.c !== undefined) hasC = true;
+    if (pt.m) m.push(i);
+  }
+  if (hasP) {
+    let lp = 0;
+    packed.p = points.map((pt) => {
+      const ip = Math.round((pt.p ?? 0.5) * 100);
+      const dp = ip - lp;
+      lp = ip;
+      return dp;
+    });
+  }
+  if (hasC) packed.c = points.map((pt) => pt.c || '');
+  if (m.length) packed.m = m;
+  return packed;
+}
+
+function unpackPoints(packed) {
+  if (Array.isArray(packed)) return packed;
+  if (!packed || !Array.isArray(packed.xy)) return [];
+  const pts = unpackXY(packed.xy);
+  const hasP = Array.isArray(packed.p);
+  const hasC = Array.isArray(packed.c);
+  const mSet = Array.isArray(packed.m) ? new Set(packed.m) : null;
+  let lp = 0;
+  for (let i = 0; i < pts.length; i++) {
+    if (hasP) {
+      lp += packed.p[i];
+      pts[i].p = lp / 100;
+    } else {
+      pts[i].p = 0.5;
+    }
+    if (hasC && packed.c[i]) pts[i].c = packed.c[i];
+    if (mSet?.has(i)) pts[i].m = 1;
+  }
+  return pts;
+}
+
+function packHoles(holes) {
+  return holes.map((hole) => {
+    if (hole && !Array.isArray(hole) && Array.isArray(hole.path)) {
+      return { r: roundNum(hole.r, 1), dxy: packXY(hole.path) };
+    }
+    if (Array.isArray(hole)) {
+      return { poly: packXY(hole) };
+    }
+    return hole;
+  });
+}
+
+function unpackHoles(holes) {
+  if (!Array.isArray(holes)) return undefined;
+  return holes.map((hole) => {
+    if (hole && !Array.isArray(hole) && Array.isArray(hole.dxy)) {
+      return { r: hole.r, path: unpackXY(hole.dxy) };
+    }
+    if (hole && !Array.isArray(hole) && Array.isArray(hole.poly)) {
+      return unpackXY(hole.poly);
+    }
+    return hole;
+  });
+}
+
+function packStroke(stroke) {
+  if (!stroke || typeof stroke !== 'object') return stroke;
+  if (stroke.type === 'group') {
+    const out = { type: 'group', items: (stroke.items || []).map(packStroke) };
+    if (stroke.angle) out.angle = roundNum(stroke.angle, 4);
+    if (stroke.motionTrackId) out.motionTrackId = stroke.motionTrackId;
+    return out;
+  }
+  const out = { type: stroke.type };
+  if (stroke.brushType && stroke.brushType !== 'brush') out.brushType = stroke.brushType;
+  if (stroke.color !== undefined) out.color = stroke.color;
+  if (stroke.fillColor) out.fillColor = stroke.fillColor;
+  if (stroke.size !== undefined) out.size = roundNum(stroke.size, 2);
+  if (stroke.opacity !== undefined && stroke.opacity !== 1) out.opacity = roundNum(stroke.opacity, 3);
+  if (stroke.sx !== undefined && roundNum(stroke.sx, 3) !== 1) out.sx = roundNum(stroke.sx, 3);
+  if (stroke.sy !== undefined && roundNum(stroke.sy, 3) !== 1) out.sy = roundNum(stroke.sy, 3);
+  if (stroke.angle) out.angle = roundNum(stroke.angle, 4);
+  if (stroke.symmetric) out.symmetric = true;
+  if (stroke.sharp) out.sharp = true;
+  if (stroke.softness !== undefined) out.softness = stroke.softness;
+  if (stroke.carry !== undefined) out.carry = stroke.carry;
+  if (stroke.motionTrackId) out.motionTrackId = stroke.motionTrackId;
+  if (stroke.type === 'text') {
+    out.text = stroke.text;
+    out.x = roundNum(stroke.x, 1);
+    out.y = roundNum(stroke.y, 1);
+    if (stroke.bold) out.bold = true;
+    if (stroke.width !== undefined) out.width = roundNum(stroke.width, 1);
+    if (stroke.height !== undefined) out.height = roundNum(stroke.height, 1);
+  }
+  if (Array.isArray(stroke.points) && stroke.points.length) {
+    out.pts = packPoints(stroke.points);
+  }
+  if (Array.isArray(stroke.holes) && stroke.holes.length) {
+    out.holes = packHoles(stroke.holes);
+  }
+  return out;
+}
+
+function unpackStroke(stroke) {
+  if (!stroke || typeof stroke !== 'object') return stroke;
+  if (stroke.type === 'group') {
+    const out = {
+      type: 'group',
+      items: (stroke.items || []).map(unpackStroke),
+      angle: stroke.angle ?? 0
+    };
+    if (stroke.motionTrackId) out.motionTrackId = stroke.motionTrackId;
+    return out;
+  }
+  const out = {
+    type: stroke.type,
+    brushType: stroke.brushType || 'brush',
+    color: stroke.color,
+    fillColor: stroke.fillColor ?? null,
+    size: stroke.size,
+    opacity: stroke.opacity ?? 1,
+    sx: stroke.sx ?? 1,
+    sy: stroke.sy ?? 1,
+    angle: stroke.angle ?? 0,
+    symmetric: Boolean(stroke.symmetric)
+  };
+  if (stroke.sharp) out.sharp = true;
+  if (stroke.softness !== undefined) out.softness = stroke.softness;
+  if (stroke.carry !== undefined) out.carry = stroke.carry;
+  if (stroke.motionTrackId) out.motionTrackId = stroke.motionTrackId;
+  if (stroke.type === 'text') {
+    out.text = stroke.text;
+    out.x = stroke.x;
+    out.y = stroke.y;
+    out.bold = Boolean(stroke.bold);
+    if (stroke.width !== undefined) out.width = stroke.width;
+    if (stroke.height !== undefined) out.height = stroke.height;
+  } else {
+    out.points = stroke.pts ? unpackPoints(stroke.pts) : (Array.isArray(stroke.points) ? stroke.points : []);
+  }
+  if (Array.isArray(stroke.holes) && stroke.holes.length) {
+    out.holes = unpackHoles(stroke.holes);
+  }
+  return out;
+}
+
+function simplifyBrushPoints(points, tolerance = 0.8, pressureTolerance = 0.06) {
+  if (!Array.isArray(points) || points.length <= 2) return points;
+  const keep = new Uint8Array(points.length);
+  keep[0] = 1;
+  keep[points.length - 1] = 1;
+  const stack = [[0, points.length - 1]];
+  while (stack.length) {
+    const [i0, i1] = stack.pop();
+    if (i1 - i0 <= 1) continue;
+    const a = points[i0];
+    const b = points[i1];
+    const p0 = a.p ?? 0.5;
+    const p1 = b.p ?? 0.5;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    let farIdx = -1;
+    let farRatio = 1;
+    for (let i = i0 + 1; i < i1; i++) {
+      const pt = points[i];
+      const spatial = segDist(pt, a, b);
+      const t = len2 ? Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / len2)) : (i - i0) / (i1 - i0);
+      const expectedP = p0 + (p1 - p0) * t;
+      const pDiff = Math.abs((pt.p ?? 0.5) - expectedP);
+      const ratio = Math.max(spatial / tolerance, pDiff / pressureTolerance);
+      if (ratio > farRatio) {
+        farRatio = ratio;
+        farIdx = i;
+      }
+    }
+    if (farIdx >= 0) {
+      keep[farIdx] = 1;
+      stack.push([i0, farIdx], [farIdx, i1]);
+    }
+  }
+  const out = [];
+  for (let i = 0; i < points.length; i++) {
+    if (!keep[i]) continue;
+    const pt = points[i];
+    const next = { x: roundNum(pt.x, 1), y: roundNum(pt.y, 1), p: roundNum(pt.p ?? 0.5, 2) };
+    if (pt.c !== undefined) next.c = pt.c;
+    if (pt.m) next.m = pt.m;
+    out.push(next);
+  }
+  return out;
+}
+
+function dataUrlToBytes(dataUrl) {
+  const match = /^data:([^;]+);base64,(.+)$/.exec(dataUrl || '');
+  if (!match) return null;
+  const mime = match[1];
+  const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+  const bin = atob(match[2]);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { bytes, mime, ext };
+}
+
+function bytesToDataUrl(bytes, mime) {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return `data:${mime};base64,${btoa(bin)}`;
+}
+
+function isZipBytes(bytes) {
+  return bytes && bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05);
 }
 
 function driveErrorFromResponse(status, bodyText) {
@@ -569,6 +839,7 @@ function preloadGoogleIdentity() {
                 this.opacity = 1.0;
 
                 this.isDrawing = false;
+                this.eraseTouchedAny = false;
                 this.currentStroke = null;
                 this.quickLineTimer = null;
                 this.quickLineActive = false;
@@ -1457,6 +1728,48 @@ function preloadGoogleIdentity() {
                 return { name: String(value.name || 'Background image').slice(0, 160), dataUrl: value.dataUrl, width: image.naturalWidth, height: image.naturalHeight };
             }
 
+            async optimizeBackgroundImage(image, originalBytes) {
+                const MAX_DIM = 2048;
+                const needsDownscale = image.width > MAX_DIM || image.height > MAX_DIM;
+                if (!needsDownscale && originalBytes <= 250 * 1024) return image;
+                const decoded = this.backgroundImageCache.get(image.dataUrl);
+                if (!decoded) return image;
+
+                const scale = needsDownscale ? Math.min(MAX_DIM / image.width, MAX_DIM / image.height) : 1;
+                const targetW = Math.max(1, Math.round(image.width * scale));
+                const targetH = Math.max(1, Math.round(image.height * scale));
+                const canvas = document.createElement('canvas');
+                canvas.width = targetW;
+                canvas.height = targetH;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                ctx.drawImage(decoded, 0, 0, targetW, targetH);
+
+                const pixels = ctx.getImageData(0, 0, targetW, targetH).data;
+                let hasAlpha = false;
+                for (let i = 3; i < pixels.length; i += 4) {
+                    if (pixels[i] < 255) { hasAlpha = true; break; }
+                }
+
+                const candidates = [];
+                if (!needsDownscale) candidates.push(image.dataUrl);
+                if (hasAlpha) {
+                    const webp = canvas.toDataURL('image/webp', 0.88);
+                    if (webp.startsWith('data:image/webp;')) candidates.push(webp);
+                    candidates.push(canvas.toDataURL('image/png'));
+                } else {
+                    const webp = canvas.toDataURL('image/webp', 0.85);
+                    if (webp.startsWith('data:image/webp;')) candidates.push(webp);
+                    candidates.push(canvas.toDataURL('image/jpeg', 0.85));
+                }
+
+                let best = candidates[0];
+                for (let i = 1; i < candidates.length; i++) {
+                    if (candidates[i].length < best.length) best = candidates[i];
+                }
+                if (best === image.dataUrl) return image;
+                return this.decodeBackgroundImage({ name: image.name, dataUrl: best });
+            }
+
             async loadBackgroundImage(input) {
                 const file = input.files?.[0];
                 input.value = '';
@@ -1474,7 +1787,8 @@ function preloadGoogleIdentity() {
                         reader.onerror = () => reject(new Error('Could not read the background image.'));
                         reader.readAsDataURL(file);
                     });
-                    const image = await this.decodeBackgroundImage({ name: file.name, dataUrl });
+                    let image = await this.decodeBackgroundImage({ name: file.name, dataUrl });
+                    image = await this.optimizeBackgroundImage(image, file.size);
                     if (request !== this.backgroundImageRequest) return;
                     this.backgroundImageDraft = image;
                     this.backgroundImageLoading = false;
@@ -2882,6 +3196,7 @@ function preloadGoogleIdentity() {
 
                 this.saveState();
                 this.isDrawing = true;
+                this.eraseTouchedAny = false;
                 this.quickLineActive = false;
                 this.quickShape = null;
                 this.clearQuickLineTimer();
@@ -3264,10 +3579,14 @@ function preloadGoogleIdentity() {
                 if (this.isDrawing) {
                     this.clearQuickLineTimer();
                     if (!this.quickLineActive && this.tool === 'brush' && !this.smudgeState && this.currentStroke.points.length > 5) {
-                        this.currentStroke.points = this.simplifyPoints(this.currentStroke.points, 1.5);
+                        this.currentStroke.points = this.simplifyPoints(this.currentStroke.points, 0.8);
+                    }
+                    if (this.tool === 'eraser' && this.eraseTouchedAny) {
+                        this.cullFullyErasedStrokes(this.getActiveStrokeList(), this.activeLayer);
                     }
                     if (this.quickShape) this.keepDrawnLineForUndo();
                     this.isDrawing = false;
+                    this.eraseTouchedAny = false;
                     this.quickLineActive = false;
                     this.quickShape = null;
                     this.smudgeState = null;
@@ -3384,17 +3703,61 @@ function preloadGoogleIdentity() {
                 this.shapeLabelTimer = setTimeout(() => { label.hidden = true; }, 1600);
             }
 
-            simplifyPoints(points, tolerance) {
-                if (points.length <= 2) return points;
-                const newPoints = [points[0]];
-                let lastPoint = points[0];
-                for (let i = 1; i < points.length - 1; i++) {
-                    const p = points[i];
-                    const dist = Math.hypot(p.x - lastPoint.x, p.y - lastPoint.y);
-                    if (dist > tolerance) { newPoints.push(p); lastPoint = p; }
+            simplifyPoints(points, tolerance = 0.8) {
+                return simplifyBrushPoints(points, tolerance);
+            }
+
+            isStrokeFullyErased(stroke, layerName = 'ink') {
+                if (!stroke || stroke.type === 'group' || !this.objectHasEraserHoles(stroke)) return false;
+                const box = this.getStrokePaintBox(stroke);
+                if (!box || !box.w || !box.h) return false;
+                const pointSets = [stroke.points || []];
+                if (stroke.symmetric && stroke.type === 'brush') pointSets.push(this.getMirroredStroke(stroke).points || []);
+                for (let i = 0; i < pointSets.length; i++) {
+                    const pts = pointSets[i];
+                    for (let j = 0; j < pts.length; j++) {
+                        const pt = pts[j];
+                        if (pt.x < 0 || pt.y < 0 || pt.x > this.canvasWidth || pt.y > this.canvasHeight) return false;
+                    }
                 }
-                newPoints.push(points[points.length - 1]);
-                return newPoints;
+                const isolatedCtx = this.getEraserScratch(box.x + box.w, box.y + box.h);
+                isolatedCtx.save();
+                isolatedCtx.setTransform(1, 0, 0, 1, 0, 0);
+                isolatedCtx.globalCompositeOperation = 'source-over';
+                isolatedCtx.globalAlpha = 1;
+                isolatedCtx.clearRect(box.x, box.y, box.w, box.h);
+                this.drawObject(isolatedCtx, stroke, false, layerName, false);
+                isolatedCtx.globalCompositeOperation = 'destination-out';
+                isolatedCtx.globalAlpha = 1;
+                this.cutEraserHoles(isolatedCtx, this.collectEraserHoles(stroke), box);
+                const data = isolatedCtx.getImageData(box.x, box.y, box.w, box.h).data;
+                isolatedCtx.restore();
+                for (let i = 3; i < data.length; i += 4) {
+                    if (data[i] !== 0) return false;
+                }
+                return true;
+            }
+
+            cullFullyErasedStrokes(list, layerName = 'ink', inRotatedGroup = false) {
+                if (!Array.isArray(list)) return false;
+                let removed = false;
+                for (let i = list.length - 1; i >= 0; i--) {
+                    const stroke = list[i];
+                    if (!stroke || stroke.motionTrackId) continue;
+                    if (stroke.type === 'group') {
+                        if (this.cullFullyErasedStrokes(stroke.items, layerName, inRotatedGroup || Boolean(stroke.angle))) {
+                            removed = true;
+                        }
+                        if (!stroke.items || !stroke.items.length) {
+                            list.splice(i, 1);
+                            removed = true;
+                        }
+                    } else if (!inRotatedGroup && this.isStrokeFullyErased(stroke, layerName)) {
+                        list.splice(i, 1);
+                        removed = true;
+                    }
+                }
+                return removed;
             }
 
             eraseVectorBetween(from, to) {
@@ -3420,6 +3783,7 @@ function preloadGoogleIdentity() {
                 if (changed) {
                     list.splice(0, list.length, ...next);
                     this.selectedObject = null;
+                    this.eraseTouchedAny = true;
                 }
             }
 
@@ -6457,27 +6821,11 @@ function preloadGoogleIdentity() {
                 this.setSaveStatus('saving');
                 if (this.saveTimer) clearTimeout(this.saveTimer);
                 this.saveTimer = setTimeout(() => {
-                    const data = {
-                        version: 7,
-                        savedToFile: this.fileSaved,
-                        driveFile: this.driveFile,
-                        backgroundImage: this.backgroundImage,
-                        name: this.projectName,
-                        frames: this.frames,
-                        motionTracks: this.motionTracks,
-                        fps: this.fps,
-                        width: this.canvasWidth,
-                        height: this.canvasHeight,
-                        palette: this.palette
-                    };
                     try {
-                        const cleanFrames = this.frames.map(f => ({
-                            strokes: f.strokes,
-                            paperStrokes: this.getPaperStrokes(f),
-                            frameBgColor: f.frameBgColor,
-                            hold: this.getFrameHold(f)
-                        }));
-                        const jsonStr = JSON.stringify({ ...data, frames: cleanFrames });
+                        const data = this.serializeProjectData();
+                        data.savedToFile = this.fileSaved;
+                        data.driveFile = this.driveFile;
+                        const jsonStr = JSON.stringify(data);
 
                         const size = jsonStr.length;
                         const limit = 100 * 1024 * 1024;
@@ -6535,12 +6883,18 @@ function preloadGoogleIdentity() {
                     if (request !== this.projectLoadRequest) return;
                     if (jsonStr) {
                         const data = JSON.parse(jsonStr);
-                        if (data.version >= 2) {
+                        if (data.version >= 2 && data.version <= 8) {
                             const backgroundImage = await this.decodeBackgroundImage(data.backgroundImage);
                             if (request !== this.projectLoadRequest) return;
+                            const expanded = this.expandCompactProjectData(data);
                             this.backgroundImage = backgroundImage;
-                            this.frames = this.normalizeFrames(data.frames, data.paperStrokes, data.sharedStrokes);
-                            this.motionTracks = this.normalizeMotionTracks(data.motionTracks || []);
+                            this.frames = this.normalizeFrames(expanded.frames, expanded.paperStrokes, expanded.sharedStrokes);
+                            this.motionTracks = this.normalizeMotionTracks(expanded.motionTracks || []);
+                            if (expanded.compactMotion) {
+                                [...this.motionTracks]
+                                    .sort((a, b) => (a.stackIndex || 0) - (b.stackIndex || 0))
+                                    .forEach((track) => this.applyMotionTrack(track));
+                            }
                             this.clearFrameSelection(false);
                             this.fps = this.normalizeFps(data.fps);
                             this.syncFpsUI();
@@ -6897,18 +7251,49 @@ function preloadGoogleIdentity() {
                 else if (format === 'gif') this.exportGIF();
             }
 
-            serializeProjectData() {
+            serializeProjectData(options = {}) {
+                const paperPool = [];
+                const paperMap = new Map();
+                const activeTrackIds = new Set(this.motionTracks.map((track) => track.id));
+                const frames = this.frames.map((frame) => {
+                    const out = {};
+                    const strokes = (frame.strokes || [])
+                        .filter((stroke) => !stroke?.motionTrackId || !activeTrackIds.has(stroke.motionTrackId))
+                        .map(packStroke);
+                    out.strokes = strokes;
+                    const packedPaper = this.getPaperStrokes(frame).map(packStroke);
+                    if (packedPaper.length) {
+                        const key = JSON.stringify(packedPaper);
+                        let ref = paperMap.get(key);
+                        if (ref === undefined) {
+                            ref = paperPool.length;
+                            paperMap.set(key, ref);
+                            paperPool.push(packedPaper);
+                        }
+                        out.paperRef = ref;
+                    }
+                    if (frame.frameBgColor) out.frameBgColor = frame.frameBgColor;
+                    const hold = this.getFrameHold(frame);
+                    if (hold > 1) out.hold = hold;
+                    return out;
+                });
+                const motionTracks = this.motionTracks.map((track) => ({
+                    ...track,
+                    baseObject: packStroke(track.baseObject),
+                    keyframes: (track.keyframes || []).map((keyframe) => ({
+                        ...keyframe,
+                        dx: roundNum(keyframe.dx, 1),
+                        dy: roundNum(keyframe.dy, 1)
+                    }))
+                }));
                 return {
-                    version: 7,
-                    backgroundImage: this.backgroundImage,
+                    version: 8,
+                    backgroundImage: options.backgroundImage !== undefined ? options.backgroundImage : this.backgroundImage,
                     name: this.projectName,
-                    frames: this.frames.map(f => ({
-                        strokes: f.strokes,
-                        paperStrokes: this.getPaperStrokes(f),
-                        frameBgColor: f.frameBgColor,
-                        hold: this.getFrameHold(f)
-                    })),
-                    motionTracks: this.motionTracks,
+                    paperPool,
+                    frames,
+                    motionTracks,
+                    compactMotion: true,
                     fps: this.fps,
                     width: this.canvasWidth,
                     height: this.canvasHeight,
@@ -6916,21 +7301,109 @@ function preloadGoogleIdentity() {
                 };
             }
 
-            saveProject() {
-                const data = this.serializeProjectData();
-                const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                const safeName = this.getExportBaseName();
-                a.href = url; a.download = `${safeName}.json`;
-                a.click();
-                this.fileSaved = true;
-                this.lastSaveTarget = 'file';
-                this.saveStorage(false);
-                this.updateNewAnimationWarning();
-                this.updateDriveOpenWarning();
-                const welcomeUnsaved = document.getElementById('welcome-unsaved');
-                if (welcomeUnsaved) welcomeUnsaved.hidden = !this.hasUnsavedWork();
+            expandCompactProjectData(data) {
+                if (!data || typeof data !== 'object') return data;
+                const paperPool = Array.isArray(data.paperPool) ? data.paperPool : null;
+                const frames = (Array.isArray(data.frames) ? data.frames : []).map((frame) => {
+                    if (!frame || typeof frame !== 'object') return frame;
+                    const next = { ...frame };
+                    if (paperPool && frame.paperRef !== undefined) {
+                        const pooled = paperPool[frame.paperRef] || [];
+                        next.paperStrokes = pooled.map(unpackStroke);
+                    } else if (Array.isArray(frame.paperStrokes)) {
+                        next.paperStrokes = frame.paperStrokes.map(unpackStroke);
+                    }
+                    if (Array.isArray(frame.strokes)) {
+                        next.strokes = frame.strokes.map(unpackStroke);
+                    }
+                    return next;
+                });
+                const motionTracks = (Array.isArray(data.motionTracks) ? data.motionTracks : []).map((track) => (
+                    track && typeof track === 'object' && track.baseObject
+                        ? { ...track, baseObject: unpackStroke(track.baseObject) }
+                        : track
+                ));
+                return {
+                    ...data,
+                    frames,
+                    motionTracks,
+                    paperStrokes: Array.isArray(data.paperStrokes) ? data.paperStrokes.map(unpackStroke) : data.paperStrokes,
+                    sharedStrokes: Array.isArray(data.sharedStrokes) ? data.sharedStrokes.map(unpackStroke) : data.sharedStrokes
+                };
+            }
+
+            async buildProjectPackageBytes() {
+                const zip = new JSZip();
+                let backgroundMeta = null;
+                if (this.backgroundImage?.dataUrl) {
+                    const extracted = dataUrlToBytes(this.backgroundImage.dataUrl);
+                    if (extracted) {
+                        const assetPath = `media/background.${extracted.ext}`;
+                        zip.file(assetPath, extracted.bytes, { compression: 'STORE' });
+                        backgroundMeta = {
+                            name: this.backgroundImage.name,
+                            asset: assetPath,
+                            mime: extracted.mime,
+                            width: this.backgroundImage.width,
+                            height: this.backgroundImage.height
+                        };
+                    }
+                }
+                const data = this.serializeProjectData({ backgroundImage: backgroundMeta });
+                zip.file('project.json', JSON.stringify(data), { compression: 'DEFLATE', compressionOptions: { level: 9 } });
+                return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 9 } });
+            }
+
+            async parseProjectBytes(rawBytes) {
+                const bytes = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes);
+                if (isZipBytes(bytes)) {
+                    let zip;
+                    try {
+                        zip = await JSZip.loadAsync(bytes);
+                    } catch {
+                        throw new Error('Invalid project file');
+                    }
+                    const entry = zip.file('project.json');
+                    if (!entry) throw new Error('Invalid project file');
+                    const data = JSON.parse(await entry.async('text'));
+                    if (data?.backgroundImage && typeof data.backgroundImage === 'object' && data.backgroundImage.asset) {
+                        const assetEntry = zip.file(data.backgroundImage.asset);
+                        if (!assetEntry) throw new Error('Invalid project file');
+                        const assetBytes = await assetEntry.async('uint8array');
+                        const mime = data.backgroundImage.mime || 'image/png';
+                        data.backgroundImage = {
+                            name: data.backgroundImage.name,
+                            dataUrl: bytesToDataUrl(assetBytes, mime),
+                            width: data.backgroundImage.width,
+                            height: data.backgroundImage.height
+                        };
+                    }
+                    return data;
+                }
+                return JSON.parse(new TextDecoder().decode(bytes));
+            }
+
+            async saveProject() {
+                try {
+                    const bytes = await this.buildProjectPackageBytes();
+                    const blob = new Blob([bytes], { type: DRIVE_PROJECT_MIME });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    const safeName = this.getExportBaseName();
+                    a.href = url; a.download = `${safeName}.skm`;
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    this.fileSaved = true;
+                    this.lastSaveTarget = 'file';
+                    this.saveStorage(false);
+                    this.updateNewAnimationWarning();
+                    this.updateDriveOpenWarning();
+                    const welcomeUnsaved = document.getElementById('welcome-unsaved');
+                    if (welcomeUnsaved) welcomeUnsaved.hidden = !this.hasUnsavedWork();
+                } catch (err) {
+                    console.error('Save project failed', err);
+                    this.showExportNotice('Could not save project file', true);
+                }
             }
 
             isDriveConfigured() {
@@ -7030,11 +7503,11 @@ function preloadGoogleIdentity() {
                 return created.id;
             }
 
-            async uploadDrivePayload(token, { method, url, metadata, jsonText }) {
-                const byteLength = new Blob([jsonText]).size;
+            async uploadDrivePayload(token, { method, url, metadata, bodyBytes, mimeType = DRIVE_PROJECT_MIME }) {
+                const byteLength = bodyBytes.byteLength;
                 if (byteLength <= this.driveMultipartLimitBytes) {
                     const boundary = `sketchmotion-${Math.random().toString(36).slice(2)}`;
-                    const body = buildDriveMultipartBody(metadata, jsonText, boundary);
+                    const body = buildDriveMultipartBytes(metadata, bodyBytes, boundary, mimeType);
                     return this.driveFetch(token, `${url}?uploadType=multipart&fields=id`, {
                         method,
                         headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
@@ -7048,7 +7521,7 @@ function preloadGoogleIdentity() {
                     method,
                     headers: {
                         'Content-Type': 'application/json; charset=UTF-8',
-                        'X-Upload-Content-Type': DRIVE_PROJECT_MIME,
+                        'X-Upload-Content-Type': mimeType,
                         'X-Upload-Content-Length': String(byteLength)
                     },
                     body: JSON.stringify(metadata)
@@ -7062,8 +7535,8 @@ function preloadGoogleIdentity() {
                 try {
                     uploadRes = await fetch(uploadUrl, {
                         method: 'PUT',
-                        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
-                        body: jsonText
+                        headers: { 'Content-Type': mimeType },
+                        body: bodyBytes
                     });
                 } catch {
                     throw new DriveError('offline', 'Could not reach Google Drive — check the connection');
@@ -7074,13 +7547,14 @@ function preloadGoogleIdentity() {
                 return uploadRes;
             }
 
-            async uploadProjectToDrive(token, { fileName, jsonText, existingFileId = null }) {
+            async uploadProjectToDrive(token, { fileName, bodyBytes, mimeType = DRIVE_PROJECT_MIME, existingFileId = null }) {
                 if (existingFileId) {
                     const response = await this.uploadDrivePayload(token, {
                         method: 'PATCH',
                         url: `${DRIVE_UPLOAD_URL}/${encodeURIComponent(existingFileId)}`,
-                        metadata: { name: fileName, mimeType: DRIVE_PROJECT_MIME },
-                        jsonText
+                        metadata: { name: fileName, mimeType },
+                        bodyBytes,
+                        mimeType
                     });
                     if (response.ok) {
                         return { fileId: existingFileId, fileName, replacedMissingFile: false };
@@ -7099,10 +7573,11 @@ function preloadGoogleIdentity() {
                     metadata: {
                         name: fileName,
                         parents: [folderId],
-                        mimeType: DRIVE_PROJECT_MIME,
+                        mimeType,
                         appProperties: { sketchmotionProject: 'true' }
                     },
-                    jsonText
+                    bodyBytes,
+                    mimeType
                 });
                 if (!response.ok) {
                     throw driveErrorFromResponse(response.status, await response.text());
@@ -7141,7 +7616,7 @@ function preloadGoogleIdentity() {
                 if (!response.ok) {
                     throw driveErrorFromResponse(response.status, await response.text());
                 }
-                return response.text();
+                return new Uint8Array(await response.arrayBuffer());
             }
 
             syncDriveUI() {
@@ -7181,12 +7656,14 @@ function preloadGoogleIdentity() {
                 try {
                     // Request access before any async work so the click still counts as a user gesture.
                     const token = await this.requestDriveAccessToken();
-                    const fileName = `${this.getExportBaseName()}.json`;
-                    const jsonText = JSON.stringify(this.serializeProjectData());
+                    const fileName = `${this.getExportBaseName()}.skm`;
+                    const bodyBytes = await this.buildProjectPackageBytes();
+                    const canPatchExisting = !saveAsCopy && this.driveFile?.fileId && isSkmFileName(this.driveFile.fileName);
                     const result = await this.uploadProjectToDrive(token, {
                         fileName,
-                        jsonText,
-                        existingFileId: saveAsCopy ? null : (this.driveFile?.fileId ?? null)
+                        bodyBytes,
+                        mimeType: DRIVE_PROJECT_MIME,
+                        existingFileId: canPatchExisting ? this.driveFile.fileId : null
                     });
                     this.driveFile = { fileId: result.fileId, fileName: result.fileName, savedAt: Date.now() };
                     this.fileSaved = true;
@@ -7299,14 +7776,17 @@ function preloadGoogleIdentity() {
 
                 try {
                     const token = await this.requestDriveAccessToken();
-                    const text = await this.downloadDriveProjectFile(token, file.fileId);
-                    const data = JSON.parse(text);
-                    await this.importProjectData(data, {
-                        driveFile: {
+                    const bytes = await this.downloadDriveProjectFile(token, file.fileId);
+                    const data = await this.parseProjectBytes(bytes);
+                    const linkFile = isSkmFileName(file.fileName)
+                        ? {
                             fileId: file.fileId,
                             fileName: file.fileName,
                             savedAt: file.modifiedAt || Date.now()
-                        },
+                        }
+                        : null;
+                    await this.importProjectData(data, {
+                        driveFile: linkFile,
                         notice: `Opened ${file.fileName} from Google Drive`
                     });
                     this.closeModal('drive-open-modal');
@@ -7342,30 +7822,24 @@ function preloadGoogleIdentity() {
 
             openProject() { document.getElementById('file-input').click(); }
 
-            handleFileUpload(el) {
-                const file = el.files[0];
+            async handleFileUpload(el) {
+                const file = el.files?.[0];
                 if (!file) return;
-                const reader = new FileReader();
-                reader.onload = async (e) => {
-                    try {
-                        const data = JSON.parse(e.target.result);
-                        await this.importProjectData(data);
-                    } catch (err) {
-                        this.showExportNotice(err instanceof SyntaxError ? 'Invalid project file' : (err.message || 'Invalid project file'), true);
-                    }
+                try {
+                    const buf = await file.arrayBuffer();
+                    const data = await this.parseProjectBytes(buf);
+                    await this.importProjectData(data);
+                } catch (err) {
+                    this.showExportNotice(err instanceof SyntaxError ? 'Invalid project file' : (err.message || 'Invalid project file'), true);
+                } finally {
                     el.value = '';
-                };
-                reader.onerror = () => {
-                    this.showExportNotice('Could not read project file', true);
-                    el.value = '';
-                };
-                reader.readAsText(file);
+                }
             }
 
             importProjectData(data, options = {}) {
                 if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid project file');
                 const version = Number.parseInt(data.version, 10);
-                if (!Number.isInteger(version) || version < 2 || version > 7) throw new Error('This project version is not supported');
+                if (!Number.isInteger(version) || version < 2 || version > 8) throw new Error('This project version is not supported');
                 if (!Array.isArray(data.frames) || !data.frames.length) throw new Error('Project has no usable frames');
 
                 const request = ++this.projectLoadRequest;
@@ -7381,8 +7855,14 @@ function preloadGoogleIdentity() {
                 this.backgroundImage = backgroundImage;
                 this.backgroundImageRequest++;
 
-                this.frames = this.normalizeFrames(data.frames, data.paperStrokes, data.sharedStrokes);
-                this.motionTracks = this.normalizeMotionTracks(data.motionTracks || []);
+                const expanded = this.expandCompactProjectData(data);
+                this.frames = this.normalizeFrames(expanded.frames, expanded.paperStrokes, expanded.sharedStrokes);
+                this.motionTracks = this.normalizeMotionTracks(expanded.motionTracks || []);
+                if (expanded.compactMotion) {
+                    [...this.motionTracks]
+                        .sort((a, b) => (a.stackIndex || 0) - (b.stackIndex || 0))
+                        .forEach((track) => this.applyMotionTrack(track));
+                }
                 this.clearFrameSelection(false);
                 this.fps = this.normalizeFps(data.fps);
                 this.syncFpsUI();

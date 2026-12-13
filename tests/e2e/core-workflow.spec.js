@@ -125,7 +125,7 @@ test('downloads a PNG frame and an editable project file', async ({ page }, test
     page.waitForEvent('download'),
     page.getByRole('menuitem', { name: /Save project file/ }).click()
   ]);
-  expect(project.suggestedFilename()).toBe('Untitled.json');
+  expect(project.suggestedFilename()).toBe('Untitled.skm');
 });
 
 test('prefers VP8, then VP9, then browser-default WebM', async ({ page }, testInfo) => {

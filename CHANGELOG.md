@@ -4,6 +4,11 @@ Changes from 30 October 2026, newest first. Dates are commit dates, and each ent
 
 For earlier work, see the [older documents](README.md#older-documents) and the git history. Most changes students will notice are also in **What's new** in the app.
 
+## 14 December 2026
+
+- **Compact `.skm` project files (version 8):** Saved animations (computer and Google Drive) now package compact version-8 data inside a DEFLATE-compressed `.skm` ZIP archive (with background images stored as raw binary instead of base64), reducing file sizes by ~90–98%. Legacy `.json` files (versions 2–7) still open transparently.
+- **Compact storage & cleanup:** Coordinates are delta-encoded to 0.1 px with default stroke fields omitted, `paperStrokes` are deduplicated via `paperPool`, Motion track frame copies are regenerated on load instead of duplicated in files/storage, fully-erased ghost strokes are culled after erasing, freehand brush points use pressure-aware Douglas–Peucker simplification, and oversized background images (>2048 px or >250 KB) are automatically optimized on import.
+
 ## 13 December 2026
 
 - **Save to Google Drive** and **Open from Google Drive…** in the **File** menu let students save and reopen animations directly in their own `My Drive › SketchMotion` folder when a Google OAuth Client ID is configured, updating the linked file in place with **View in Drive** and **Save a copy** options.

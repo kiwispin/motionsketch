@@ -1,6 +1,6 @@
 # Save to Google Drive — Setup Guide
 
-SketchMotion can save and open editable version-7 `.json` projects straight from the browser into the student's own Google Drive (`My Drive → SketchMotion`). No SketchMotion server is involved: the browser talks directly to Google using Google Identity Services (GIS) and only the narrow `drive.file` scope, which allows access only to files SketchMotion itself creates.
+SketchMotion can save and open editable version-8 `.skm` projects straight from the browser into the student's own Google Drive (`My Drive → SketchMotion`), while still opening legacy `.json` project files. No SketchMotion server is involved: the browser talks directly to Google using Google Identity Services (GIS) and only the narrow `drive.file` scope, which allows access only to files SketchMotion itself creates.
 
 The feature is **hidden until a Google OAuth Client ID is configured**, and is disabled automatically in offline portable builds (`npm run build:portable`). Without a Client ID, the app works exactly as before (local browser autosave + **Save project file** / **Open project file…**).
 
@@ -52,10 +52,10 @@ SketchMotion reads the public Client ID at build time from `VITE_GOOGLE_CLIENT_I
 
 ## How it works for students
 
-- **File › Save to Google Drive** signs in with Google on first use and saves `<project>.json` into `My Drive → SketchMotion`.
-- The linked Drive file ID is remembered in browser storage (`currentProject.driveFile`), so subsequent saves update the **same file** (including renaming if the project name changes) rather than creating duplicates.
+- **File › Save to Google Drive** signs in with Google on first use and saves `<project>.skm` into `My Drive → SketchMotion`.
+- The linked Drive file ID is remembered in browser storage (`currentProject.driveFile`), so subsequent saves update the **same `.skm` file** (including renaming if the project name changes) rather than creating duplicates.
 - Once linked, the **File** menu also shows **View in Drive** and **Save a copy**.
-- Starting a new animation, opening the sample, or opening a local `.json` file clears the Drive link so students do not overwrite a different project.
-- **File › Open from Google Drive…** lists SketchMotion `.json` projects saved in Drive, warns if the current local animation isn't saved yet, and re-links the opened file.
+- Starting a new animation, opening the sample, or opening a local file clears the Drive link so students do not overwrite a different project.
+- **File › Open from Google Drive…** lists SketchMotion `.skm` and legacy `.json` projects saved in Drive, warns if the current local animation isn't saved yet, and re-links `.skm` files. Legacy `.json` files open read-only without being overwritten; the next Drive save creates a new `.skm` file beside them.
 - Projects larger than 4 MB automatically use Drive's resumable upload protocol instead of multipart upload.
 - Access tokens are kept only in memory for the current tab session and cleared automatically on `401`.

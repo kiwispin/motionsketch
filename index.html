@@ -1256,7 +1256,7 @@
 
     <div id="save-indicator"><i class="fas fa-check"></i> Saved</div>
 
-    <input type="file" id="file-input" accept=".json" aria-label="Open project file" style="display:none" onchange="app.handleFileUpload(this)">
+    <input type="file" id="file-input" accept=".skm,.json" aria-label="Open project file" style="display:none" onchange="app.handleFileUpload(this)">
     <input type="file" id="reference-file-input" accept="image/*" style="display:none" onchange="app.loadReferenceImage(this)">
 
     <input type="color" id="palette-editor-input" aria-label="Edit palette colour" style="opacity:0; position:fixed; z-index:-1; width:1px; height:1px;"
@@ -1352,9 +1352,10 @@
     <div id="whats-new-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="whats-new-title" aria-hidden="true" tabindex="-1">
         <div class="modal-box whats-new-box" role="document">
             <div class="modal-title" id="whats-new-title">What’s new in SketchMotion</div>
-            <p class="whats-new-date">Updated 13 December 2026</p>
+            <p class="whats-new-date">Updated 14 December 2026</p>
             <h3 class="whats-new-heading">New</h3>
             <ul class="whats-new-list">
+                <li><i class="fas fa-compress" aria-hidden="true"></i><div><strong>Much smaller project files</strong>Saved animations now use the compact <b>.skm</b> format — often 10 to 20 times smaller, so saving to your computer or Google Drive is much faster. Older <b>.json</b> project files still open just as before.</div></li>
                 <li><i class="fas fa-cloud-upload-alt" aria-hidden="true"></i><div><strong>Save to Google Drive</strong>Save and open animations straight from your own <b>My Drive › SketchMotion</b> folder in the <b>File</b> menu — no separate account needed. Later saves update the same file, or use <b>Save a copy</b> for a new version.</div></li>
                 <li><i class="fas fa-border-none" aria-hidden="true"></i><div><strong>Transparent PNG frames</strong><b>Export › Transparent PNG frames ZIP</b> downloads every frame with a clear background, ready to layer over video in another editor. Frame holds are kept in both PNG ZIP exports.</div></li>
                 <li><i class="fas fa-clone" aria-hidden="true"></i><div><strong>Clearer onion skin</strong>Onion skin now shows the lines and shapes inside the frames before and after, not just their outline. Tip: draw the scenery with <b>Behind</b> on, so it carries on to new frames and stays out of the onion skin.</div></li>

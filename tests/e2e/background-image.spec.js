@@ -82,9 +82,13 @@ test('stages import, replacement and removal until Apply; Undo/Redo restores pix
 test('saves one embedded image, reopens it, restores autosave, and clears it for old/new projects', async ({ page }) => {
   await install(page);
   await page.evaluate(() => { app.addFrame(); app.addFrame(); });
-  const saved = JSON.parse((await download(page, () => app.saveProject())).toString());
-  expect(saved.version).toBe(7);
+  const savedBytes = await download(page, () => app.saveProject());
+  const savedZip = await JSZip.loadAsync(savedBytes);
+  const saved = JSON.parse(await savedZip.file('project.json').async('text'));
+  expect(saved.version).toBe(8);
   expect(saved.backgroundImage.name).toBe('Background.png');
+  expect(saved.backgroundImage.asset).toMatch(/^media\/background\.(png|webp|jpg)$/);
+  expect(savedZip.file(saved.backgroundImage.asset)).not.toBeNull();
   expect(saved.frames.every(frame => !frame.backgroundImage)).toBe(true);
   await expect.poll(() => page.evaluate(async () => JSON.parse(await app.db.get('currentProject') || '{}').backgroundImage?.name)).toBe('Background.png');
   await page.reload();
@@ -92,7 +96,7 @@ test('saves one embedded image, reopens it, restores autosave, and clears it for
   expect(await page.evaluate(() => [...app.bgCtx.getImageData(300, 300, 1, 1).data])).toEqual([255, 0, 0, 255]);
   await page.evaluate(() => app.confirmNewAnimation());
   expect(await page.evaluate(() => app.backgroundImage)).toBeNull();
-  await page.locator('#file-input').setInputFiles({ name: 'background-project.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(saved)) });
+  await page.locator('#file-input').setInputFiles({ name: 'background-project.skm', mimeType: 'application/octet-stream', buffer: savedBytes });
   await expect.poll(() => page.evaluate(() => app.backgroundImage?.name)).toBe('Background.png');
   expect(await page.evaluate(() => app.frames.length)).toBe(3);
   await page.evaluate(() => app.importProjectData({ version: 6, frames: [{ strokes: [] }] }));
