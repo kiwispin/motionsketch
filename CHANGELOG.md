@@ -6,6 +6,8 @@ For earlier work, see the [older documents](README.md#older-documents) and the g
 
 ## 14 December 2026
 
+- **Per-segment Motion easing:** Motion tracks now support **Steady**, **Speed up**, **Slow down**, and **Both** easing (`even`, `in`, `out`, `inout`) per segment between Motion keys, with quadratic ease progress applied cleanly to both straight and curved paths (and omitted when `'even'` in version-8 saves). The Bouncing Ball sample now uses gravity easing (`Speed up` while falling, `Slow down` while rising).
+- **Multi-tab autosave guard & unreadable-draft recovery:** `watchOtherTabs` uses `BroadcastChannel('sketchmotion-tabs')` so older open tabs pause autosave when a newer tab opens, with a prompt to switch or reload. Stored IndexedDB drafts that fail to open or validate are preserved in `unreadableBackup` with a **Download backup** recovery dialog instead of being overwritten (pausing autosave if backup storage fails).
 - **Compact `.skm` project files (version 8):** Saved animations (computer and Google Drive) now package compact version-8 data inside a DEFLATE-compressed `.skm` ZIP archive (with background images stored as raw binary instead of base64), reducing file sizes by ~90–98%. Legacy `.json` files (versions 2–7) still open transparently.
 - **Compact storage & cleanup:** Coordinates are delta-encoded to 0.1 px with default stroke fields omitted, `paperStrokes` are deduplicated via `paperPool`, Motion track frame copies are regenerated on load instead of duplicated in files/storage, fully-erased ghost strokes are culled after erasing, freehand brush points use pressure-aware Douglas–Peucker simplification, and oversized background images (>2048 px or >250 KB) are automatically optimized on import.
 

@@ -69,7 +69,7 @@ Each **frame** has:
 
 ## Saving and file versions
 
-- **Autosave:** `saveStorage` waits one second, then saves compact version-8 project JSON to IndexedDB (database `SketchMotionDB`, store `projects`, key `currentProject`). **There's one project per browser,** so New, Open and the sample replace it.
+- **Autosave:** `saveStorage` waits one second, then saves compact version-8 project JSON to IndexedDB (database `SketchMotionDB`, store `projects`, key `currentProject`). **There's one project per browser,** so New, Open and the sample replace it. `watchOtherTabs` uses `BroadcastChannel('sketchmotion-tabs')` so an older tab pauses autosave when a newer tab opens, preventing tabs from clobbering each other. If a stored draft fails to parse or validate during `loadStorage`, `preserveUnreadableDraft` backs it up under key `unreadableBackup` and offers a recovery download (pausing autosave if backing up fails).
 - **Project files:** `saveProject` and `saveProjectToDrive` package the compact version-8 `project.json` (plus any `backgroundImage` as raw binary under `media/`) inside a DEFLATE-compressed `.skm` ZIP archive, without the autosave's `savedToFile` or `driveFile` metadata.
 - **Storage meter:** its 100 MB is only what the meter measures against. It isn't a limit.
 - **Preferences** are in `localStorage`: `motionSketchTheme`, `motionSketchGuide` and `motionSketchWhatsNew`. It can be blocked, so every read and write needs a `try`/`catch`.
@@ -121,7 +121,7 @@ Motion works only on drawings in front. A **track** stores:
 
 - the original artwork (`baseObject`)
 - its start and end frames
-- its `keyframes`, which record how far the artwork has moved (`dx`, `dy`)
+- its `keyframes`, which record how far the artwork has moved (`dx`, `dy`), incoming path shape (`interpolation`), and outgoing segment easing (`ease`: `'even'`, `'in'`, `'out'`, or `'inout'`, omitted when `'even'`)
 - any `excludedFrames`
 
 `applyMotionTrack` deletes the track's copies from every frame, then adds new ones. This means:

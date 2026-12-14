@@ -13,7 +13,7 @@ const BACKGROUND_IMAGE_MAX_PIXELS = 16_000_000;
 // history stays small.
 const HISTORY_LIMIT = 100;
 // Bump when the What's new notes change, so the dot shows again.
-const WHATS_NEW_VERSION = '2026-12-14';
+const WHATS_NEW_VERSION = '2026-12-14-motion-safety';
 const GUIDE_KEY = 'motionSketchGuide';
 const ONION_BEFORE_TINT = '#2f6bff';
 const ONION_AFTER_TINT = '#19a35b';
@@ -29,6 +29,20 @@ const DRIVE_MULTIPART_LIMIT_BYTES = 4 * 1024 * 1024;
 const DEFAULT_GOOGLE_CLIENT_ID = String(import.meta.env?.VITE_GOOGLE_CLIENT_ID || '').trim();
 const LOOP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>';
 const PLAY_ONCE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h13"/><path d="M11 7l5 5-5 5"/><path d="M20 5v14"/></svg>';
+const MOTION_EASES = ['even', 'in', 'out', 'inout'];
+const MOTION_EASE_HINTS = {
+    even: 'The same speed all the way.',
+    in: 'Starts slowly, then speeds up.',
+    out: 'Starts fast, then slows to a stop.',
+    inout: 'Starts slowly, speeds up, then slows to a stop.'
+};
+const normalizeMotionEase = (value) => (MOTION_EASES.includes(value) ? value : 'even');
+const easeMotionProgress = (ease, t) => {
+    if (ease === 'in') return t * t;
+    if (ease === 'out') return 1 - (1 - t) * (1 - t);
+    if (ease === 'inout') return t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
+    return t;
+};
 
 // Smudge: a soft brush that picks up the colours already on the frame and
 // drags them along, blending them as it goes. Each point keeps the colour it
@@ -772,9 +786,15 @@ function preloadGoogleIdentity() {
                 this.dbName = dbName;
                 this.storeName = storeName;
                 this.db = null;
+                this.initPromise = null;
             }
             async init() {
-                return new Promise((resolve, reject) => {
+                if (this.db) return this.db;
+                if (this.initPromise) return this.initPromise;
+                if (typeof indexedDB === 'undefined') {
+                    throw new Error('IndexedDB is unavailable.');
+                }
+                this.initPromise = new Promise((resolve, reject) => {
                     const request = indexedDB.open(this.dbName, 1);
                     request.onupgradeneeded = (e) => {
                         const db = e.target.result;
@@ -782,29 +802,71 @@ function preloadGoogleIdentity() {
                             db.createObjectStore(this.storeName);
                         }
                     };
-                    request.onsuccess = (e) => { this.db = e.target.result; resolve(); };
-                    request.onerror = (e) => reject(e);
+                    request.onsuccess = (e) => {
+                        const db = e.target.result;
+                        db.onclose = () => {
+                            if (this.db === db) this.db = null;
+                            this.initPromise = null;
+                        };
+                        db.onversionchange = () => {
+                            db.close();
+                            if (this.db === db) this.db = null;
+                            this.initPromise = null;
+                        };
+                        this.db = db;
+                        resolve(db);
+                    };
+                    request.onerror = () => reject(request.error || new Error('The project database could not be opened.'));
+                    request.onblocked = () => reject(new Error('The project database is blocked by another browser tab.'));
+                });
+                this.initPromise.catch(() => {
+                    this.db = null;
+                    this.initPromise = null;
+                });
+                return this.initPromise;
+            }
+            async runRequest(mode, callback) {
+                const db = await this.init();
+                return new Promise((resolve, reject) => {
+                    let tx;
+                    let req;
+                    let result;
+                    let settled = false;
+                    const fail = (error) => {
+                        if (settled) return;
+                        settled = true;
+                        reject(error);
+                    };
+                    try {
+                        tx = db.transaction(this.storeName, mode);
+                        const store = tx.objectStore(this.storeName);
+                        req = callback(store);
+                    } catch (error) {
+                        fail(error);
+                        return;
+                    }
+                    req.onsuccess = () => { result = req.result; };
+                    req.onerror = () => fail(req.error || tx.error || new Error('IndexedDB request failed.'));
+                    tx.oncomplete = () => {
+                        if (settled) return;
+                        settled = true;
+                        resolve(result);
+                    };
+                    tx.onerror = () => fail(tx.error || new Error('IndexedDB transaction failed.'));
+                    tx.onabort = () => fail(tx.error || new Error('IndexedDB transaction was aborted.'));
                 });
             }
-            async set(key, value) {
-                if (!this.db) await this.init();
-                return new Promise((resolve, reject) => {
-                    const tx = this.db.transaction(this.storeName, 'readwrite');
-                    const store = tx.objectStore(this.storeName);
-                    const req = store.put(value, key);
-                    req.onsuccess = () => resolve();
-                    req.onerror = (e) => reject(e);
-                });
+            set(key, value) {
+                return this.runRequest('readwrite', (store) => store.put(value, key));
             }
-            async get(key) {
-                if (!this.db) await this.init();
-                return new Promise((resolve, reject) => {
-                    const tx = this.db.transaction(this.storeName, 'readonly');
-                    const store = tx.objectStore(this.storeName);
-                    const req = store.get(key);
-                    req.onsuccess = () => resolve(req.result);
-                    req.onerror = (e) => reject(e);
-                });
+            get(key) {
+                return this.runRequest('readonly', (store) => store.get(key));
+            }
+            setUnreadableBackup(value) {
+                return this.set('unreadableBackup', value);
+            }
+            getUnreadableBackup() {
+                return this.get('unreadableBackup');
             }
         }
 
@@ -916,6 +978,12 @@ function preloadGoogleIdentity() {
 
                 this.history = [];
                 this.redoStack = [];
+                this.autosavePaused = false;
+                this.yieldedToNewerTab = false;
+                this.unreadableDraft = null;
+                this.tabId = null;
+                this.tabChannel = null;
+                this.noticeModalAction = null;
 
                 this.db = new IDBHelper('SketchMotionDB', 'projects');
 
@@ -949,7 +1017,11 @@ function preloadGoogleIdentity() {
                 if (picker) picker.value = this.brushColor;
                 this.showBrushColour();
                 this.syncDriveUI();
-                if (!hadProject && !this.readPref(GUIDE_KEY)) this.showWelcome(true);
+                this.watchOtherTabs();
+                if (!this.yieldedToNewerTab) {
+                    if (this.unreadableDraft) this.showUnreadableDraftNotice();
+                    else if (!hadProject && !this.readPref(GUIDE_KEY)) this.showWelcome(true);
+                }
             }
 
             // Marks the settings panel when it can scroll further, so its edges
@@ -1668,6 +1740,31 @@ function preloadGoogleIdentity() {
                 this.renderGuide();
             }
 
+            openNoticeModal({ title, description, confirmLabel = 'OK', cancelLabel = 'Not now', onConfirm = null }) {
+                document.querySelectorAll('.modal-overlay').forEach((modal) => {
+                    if (modal.id !== 'notice-modal' && modal.style.display === 'flex') {
+                        this.closeModal(modal.id);
+                    }
+                });
+                const titleEl = document.getElementById('notice-modal-title');
+                const descEl = document.getElementById('notice-modal-desc');
+                const confirmEl = document.getElementById('notice-modal-confirm');
+                const cancelEl = document.getElementById('notice-modal-cancel');
+                if (titleEl) titleEl.textContent = title || '';
+                if (descEl) descEl.textContent = description || '';
+                if (confirmEl) confirmEl.textContent = confirmLabel;
+                if (cancelEl) cancelEl.textContent = cancelLabel;
+                this.noticeModalAction = typeof onConfirm === 'function' ? onConfirm : null;
+                this.openModal('notice-modal', 'notice-modal-confirm');
+            }
+
+            confirmNoticeModal() {
+                const action = this.noticeModalAction;
+                this.noticeModalAction = null;
+                this.closeModal('notice-modal');
+                if (action) action();
+            }
+
             applySettings() {
                 if (this.backgroundImageLoading) return;
                 const { width, height } = this.normalizeCanvasSize(
@@ -2266,7 +2363,8 @@ function preloadGoogleIdentity() {
                             dy: Number.isFinite(Number(keyframe?.dy)) ? Number(keyframe.dy) : 0,
                             interpolation: keyframe?.interpolation === 'curved' || keyframe?.interpolation === 'straight'
                                 ? keyframe.interpolation
-                                : legacyInterpolation
+                                : legacyInterpolation,
+                            ease: normalizeMotionEase(keyframe?.ease)
                         }))
                         .filter((keyframe, keyIndex, all) => all.findIndex((candidate) => candidate.frame === keyframe.frame) === keyIndex)
                         .sort((a, b) => a.frame - b.frame);
@@ -2285,7 +2383,7 @@ function preloadGoogleIdentity() {
                             .map((frame) => Number.parseInt(frame, 10))
                             .filter((frame) => Number.isInteger(frame) && frame >= startFrame && frame <= endFrame))].sort((a, b) => a - b),
                         baseObject,
-                        keyframes: keyframes.length ? keyframes : [{ frame: startFrame, dx: 0, dy: 0, interpolation: legacyInterpolation }]
+                        keyframes: keyframes.length ? keyframes : [{ frame: startFrame, dx: 0, dy: 0, interpolation: legacyInterpolation, ease: 'even' }]
                     };
                 }).filter(Boolean);
             }
@@ -2493,6 +2591,23 @@ function preloadGoogleIdentity() {
                 return object;
             }
 
+            getActiveMotionSegment(track, frameIndex = this.frameIndex) {
+                const keys = [...(track?.keyframes || [])].sort((a, b) => a.frame - b.frame);
+                if (keys.length < 2) return null;
+                if (frameIndex >= keys[keys.length - 1].frame) {
+                    return { left: keys[keys.length - 2], right: keys[keys.length - 1] };
+                }
+                if (frameIndex <= keys[0].frame) {
+                    return { left: keys[0], right: keys[1] };
+                }
+                for (let index = 0; index < keys.length - 1; index++) {
+                    if (keys[index].frame <= frameIndex && frameIndex < keys[index + 1].frame) {
+                        return { left: keys[index], right: keys[index + 1] };
+                    }
+                }
+                return { left: keys[keys.length - 2], right: keys[keys.length - 1] };
+            }
+
             getMotionOffset(track, frameIndex = this.frameIndex) {
                 const keys = [...(track?.keyframes || [])].sort((a, b) => a.frame - b.frame);
                 if (!keys.length) return { dx: 0, dy: 0 };
@@ -2506,7 +2621,8 @@ function preloadGoogleIdentity() {
                 const left = keys[rightIndex - 1];
                 const right = keys[rightIndex];
                 const span = Math.max(1, right.frame - left.frame);
-                const t = Math.max(0, Math.min(1, (frameIndex - left.frame) / span));
+                const linearT = Math.max(0, Math.min(1, (frameIndex - left.frame) / span));
+                const t = easeMotionProgress(normalizeMotionEase(left.ease), linearT);
                 const interpolation = right.interpolation || track.interpolation || 'straight';
                 if (interpolation !== 'curved' || keys.length < 3) {
                     return {
@@ -2538,6 +2654,7 @@ function preloadGoogleIdentity() {
                     existing.dy = next.dy;
                 } else {
                     next.interpolation = 'straight';
+                    next.ease = 'even';
                     track.keyframes.push(next);
                     track.keyframes.sort((a, b) => a.frame - b.frame);
                 }
@@ -2636,7 +2753,7 @@ function preloadGoogleIdentity() {
                     track.endFrame = oldEnd > index ? oldEnd - 1 : oldEnd === index ? Math.max(track.startFrame, index - 1) : oldEnd;
                     track.startFrame = Math.max(0, Math.min(this.frames.length - 1, track.startFrame));
                     track.endFrame = Math.max(track.startFrame, Math.min(this.frames.length - 1, track.endFrame));
-                    if (!track.keyframes.length) track.keyframes.push({ frame: track.startFrame, dx: 0, dy: 0, interpolation: track.interpolation || 'straight' });
+                    if (!track.keyframes.length) track.keyframes.push({ frame: track.startFrame, dx: 0, dy: 0, interpolation: track.interpolation || 'straight', ease: 'even' });
                 });
                 this.motionTracks = this.motionTracks.filter((track) => !removeIds.has(track.id) && track.startFrame <= track.endFrame);
                 this.motionTracks.forEach((track) => this.applyMotionTrack(track));
@@ -2714,7 +2831,7 @@ function preloadGoogleIdentity() {
                     stackIndex,
                     excludedFrames: [],
                     baseObject: this.stripMotionMetadata(this.cloneData(source)),
-                    keyframes: [{ frame: this.frameIndex, dx: 0, dy: 0, interpolation: 'straight' }]
+                    keyframes: [{ frame: this.frameIndex, dx: 0, dy: 0, interpolation: 'straight', ease: 'even' }]
                 };
                 this.motionTracks.push(track);
                 this.truckSelectedTrackId = track.id;
@@ -2805,6 +2922,21 @@ function preloadGoogleIdentity() {
                 track.keyframes.forEach((keyframe, index) => {
                     if (index > 0) keyframe.interpolation = track.interpolation;
                 });
+                this.applyMotionTrack(track);
+                this.renderUI(true);
+                this.renderMotionTracks();
+                this.renderCanvas();
+                this.updateThumbnails();
+                this.saveStorage();
+            }
+
+            setMotionEase(value) {
+                const track = this.getMotionTrackForSelection() || this.getMotionTrack(this.truckSelectedTrackId);
+                const segment = this.getActiveMotionSegment(track, this.frameIndex);
+                const nextEase = normalizeMotionEase(value);
+                if (!track || !segment || normalizeMotionEase(segment.left.ease) === nextEase) return;
+                this.saveState();
+                segment.left.ease = nextEase;
                 this.applyMotionTrack(track);
                 this.renderUI(true);
                 this.renderMotionTracks();
@@ -4578,7 +4710,7 @@ function preloadGoogleIdentity() {
                 ctx.lineCap = 'round';
                 ctx.lineJoin = 'round';
                 if (end > start) {
-                    const steps = (end - start) * 8;
+                    const steps = (end - start) * 12;
                     const points = [];
                     for (let step = 0; step <= steps; step++) points.push(this.getPathPoint(track, start + (end - start) * step / steps));
                     const trace = () => {
@@ -6445,6 +6577,27 @@ function preloadGoogleIdentity() {
                     button.setAttribute('aria-pressed', String(shape === value));
                     button.disabled = keys.length < 2;
                 });
+                const segment = this.getActiveMotionSegment(track, this.frameIndex);
+                const activeEase = segment ? normalizeMotionEase(segment.left.ease) : null;
+                const easeLabel = document.getElementById('motion-ease-label');
+                if (easeLabel) {
+                    easeLabel.textContent = segment
+                        ? `Speed · Frame ${segment.left.frame + 1} → ${segment.right.frame + 1}`
+                        : 'Speed';
+                }
+                MOTION_EASES.forEach((value) => {
+                    const button = document.getElementById(`motion-ease-${value}`);
+                    if (!button) return;
+                    const checked = activeEase === value;
+                    button.classList.toggle('active', checked);
+                    button.setAttribute('aria-checked', String(checked));
+                    button.disabled = !segment;
+                });
+                const easeHint = document.getElementById('motion-ease-hint');
+                if (easeHint) {
+                    easeHint.hidden = !segment;
+                    if (segment) easeHint.textContent = MOTION_EASE_HINTS[activeEase];
+                }
                 const list = document.getElementById('motion-keys');
                 if (list) {
                     list.replaceChildren(...keys.map((key, index) => {
@@ -6818,9 +6971,22 @@ function preloadGoogleIdentity() {
 
             saveStorage(changed = true) {
                 if (changed) this.fileSaved = false;
+                if (this.autosavePaused) {
+                    if (this.saveTimer) {
+                        clearTimeout(this.saveTimer);
+                        this.saveTimer = null;
+                    }
+                    this.setSaveStatus('paused');
+                    return;
+                }
                 this.setSaveStatus('saving');
                 if (this.saveTimer) clearTimeout(this.saveTimer);
                 this.saveTimer = setTimeout(() => {
+                    this.saveTimer = null;
+                    if (this.autosavePaused) {
+                        this.setSaveStatus('paused');
+                        return;
+                    }
                     try {
                         const data = this.serializeProjectData();
                         data.savedToFile = this.fileSaved;
@@ -6840,13 +7006,15 @@ function preloadGoogleIdentity() {
                             else if (pct > 70) bar.style.background = '#f1c40f';
                             else bar.style.background = '#2ecc71';
                         }
-                        this.db.set('currentProject', jsonStr).then(() => this.setSaveStatus('saved')).catch((e) => {
+                        this.db.set('currentProject', jsonStr).then(() => {
+                            if (!this.autosavePaused) this.setSaveStatus('saved');
+                        }).catch((e) => {
                             console.log("IDB Error", e);
-                            this.setSaveStatus('error');
+                            if (!this.autosavePaused) this.setSaveStatus('error');
                         });
                     } catch (e) {
                         console.log("Serialization Error", e);
-                        this.setSaveStatus('error');
+                        if (!this.autosavePaused) this.setSaveStatus('error');
                     }
                 }, 1000);
             }
@@ -6856,12 +7024,21 @@ function preloadGoogleIdentity() {
                 const text = document.getElementById('save-status-text');
                 if (!status || !text) return;
                 status.hidden = false;
-                text.textContent = { saving: 'Saving…', saved: 'Saved in this browser', error: 'Couldn’t save in this browser' }[state];
+                text.textContent = {
+                    saving: 'Saving…',
+                    saved: 'Saved in this browser',
+                    error: 'Couldn’t save in this browser',
+                    paused: 'Autosave paused'
+                }[state];
                 status.classList.toggle('is-saving', state === 'saving');
-                status.classList.toggle('is-error', state === 'error');
-                status.title = state === 'error'
-                    ? 'This browser couldn’t keep your work. Save a project file to be safe.'
-                    : 'Your work is kept in this browser as you go';
+                status.classList.toggle('is-error', state === 'error' || state === 'paused');
+                status.title = state === 'paused'
+                    ? (this.yieldedToNewerTab
+                        ? 'SketchMotion is open in another tab, so autosave is paused here. Reload to use this tab.'
+                        : 'Autosave is paused to protect your previous draft. Download the backup or save a project file.')
+                    : state === 'error'
+                        ? 'This browser couldn’t keep your work. Save a project file to be safe.'
+                        : 'Your work is kept in this browser as you go';
             }
 
             // Work that isn't in a project file yet would be lost by New.
@@ -6876,43 +7053,124 @@ function preloadGoogleIdentity() {
                 if (input) input.value = this.projectName || 'Untitled';
             }
 
+            // Only the most recently opened tab autosaves, so an older tab cannot overwrite newer work.
+            watchOtherTabs() {
+                if (typeof BroadcastChannel === 'undefined') return;
+                if (this.tabChannel) this.tabChannel.close();
+                this.tabId = `${String(Date.now()).padStart(15, '0')}-${Math.random().toString(36).slice(2, 10)}`;
+                this.tabChannel = new BroadcastChannel('sketchmotion-tabs');
+                this.tabChannel.onmessage = (event) => {
+                    const other = event.data;
+                    if (other?.type === 'opened' && typeof other.tabId === 'string' && other.tabId > this.tabId && !this.yieldedToNewerTab) {
+                        this.yieldToNewerTab();
+                    }
+                };
+                this.tabChannel.postMessage({ type: 'opened', tabId: this.tabId });
+            }
+
+            yieldToNewerTab() {
+                this.yieldedToNewerTab = true;
+                this.autosavePaused = true;
+                if (this.saveTimer) {
+                    clearTimeout(this.saveTimer);
+                    this.saveTimer = null;
+                }
+                if (this.isPlaying) this.togglePlay();
+                this.setSaveStatus('paused');
+                this.openNoticeModal({
+                    title: 'SketchMotion is open in another tab',
+                    description: 'To protect your newest work, this tab has stopped saving. Carry on in the other tab, or use this one instead: it will reload with your latest saved work.',
+                    confirmLabel: 'Use this tab',
+                    cancelLabel: 'Not now',
+                    onConfirm: () => location.reload()
+                });
+            }
+
+            // Keeps a draft that failed to reopen, so the next autosave cannot destroy it.
+            async preserveUnreadableDraft(rawDraft) {
+                const payload = typeof rawDraft === 'string' ? rawDraft : JSON.stringify(rawDraft);
+                this.unreadableDraft = payload;
+                try {
+                    await this.db.setUnreadableBackup(payload);
+                } catch (e) {
+                    console.error('Could not back up unreadable draft', e);
+                    this.autosavePaused = true;
+                    this.setSaveStatus('paused');
+                }
+            }
+
+            showUnreadableDraftNotice() {
+                const message = this.autosavePaused
+                    ? 'SketchMotion started a new animation, but could not keep a backup of your last one, so autosave is paused to protect it. Download the backup now, and save a project file for any new work.'
+                    : 'SketchMotion kept a backup copy and started a new animation. Download the backup to inspect or share it for recovery.';
+                this.openNoticeModal({
+                    title: 'Your last animation couldn’t be reopened',
+                    description: message,
+                    confirmLabel: 'Download backup',
+                    cancelLabel: 'Not now',
+                    onConfirm: () => this.downloadUnreadableDraft()
+                });
+            }
+
+            downloadUnreadableDraft() {
+                if (!this.unreadableDraft) return;
+                const url = URL.createObjectURL(new Blob([this.unreadableDraft], { type: 'application/json' }));
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = 'sketchmotion-unreadable-backup.json';
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(url), 0);
+            }
+
             async loadStorage() {
                 const request = ++this.projectLoadRequest;
+                let rawDraft = null;
                 try {
-                    const jsonStr = await this.db.get('currentProject');
-                    if (request !== this.projectLoadRequest) return;
-                    if (jsonStr) {
-                        const data = JSON.parse(jsonStr);
-                        if (data.version >= 2 && data.version <= 8) {
-                            const backgroundImage = await this.decodeBackgroundImage(data.backgroundImage);
-                            if (request !== this.projectLoadRequest) return;
-                            const expanded = this.expandCompactProjectData(data);
-                            this.backgroundImage = backgroundImage;
-                            this.frames = this.normalizeFrames(expanded.frames, expanded.paperStrokes, expanded.sharedStrokes);
-                            this.motionTracks = this.normalizeMotionTracks(expanded.motionTracks || []);
-                            if (expanded.compactMotion) {
-                                [...this.motionTracks]
-                                    .sort((a, b) => (a.stackIndex || 0) - (b.stackIndex || 0))
-                                    .forEach((track) => this.applyMotionTrack(track));
-                            }
-                            this.clearFrameSelection(false);
-                            this.fps = this.normalizeFps(data.fps);
-                            this.syncFpsUI();
-                            this.frameIndex = 0;
-                            this.projectName = typeof data.name === 'string' && data.name.trim() ? data.name : 'Untitled';
-                            this.fileSaved = data.savedToFile === true;
-                            this.driveFile = parseDriveFile(data.driveFile);
-                            if (data.width && data.height) this.resizeCanvas(data.width, data.height);
-                            if (data.palette) { this.palette = data.palette; this.renderPalette(); }
-                            this.renderUI();
-                            this.syncProjectNameUI();
-                            this.renderCanvas();
-                            this.setSaveStatus('saved');
-                            this.syncDriveUI();
-                            return true;
+                    rawDraft = await this.db.get('currentProject');
+                    if (request !== this.projectLoadRequest) return false;
+                    if (rawDraft !== undefined && rawDraft !== null && rawDraft !== '') {
+                        const data = typeof rawDraft === 'string' ? JSON.parse(rawDraft) : rawDraft;
+                        const version = Number(data?.version);
+                        if (!data || typeof data !== 'object' || Array.isArray(data) ||
+                            !Number.isInteger(version) || version < 2 || version > 8 ||
+                            !Array.isArray(data.frames) || !data.frames.length) {
+                            throw new Error('Stored project is unreadable or unsupported');
                         }
+                        const backgroundImage = data.backgroundImage != null
+                            ? await this.decodeBackgroundImage(data.backgroundImage)
+                            : null;
+                        if (request !== this.projectLoadRequest) return false;
+                        const expanded = this.expandCompactProjectData(data);
+                        this.backgroundImage = backgroundImage;
+                        this.frames = this.normalizeFrames(expanded.frames, expanded.paperStrokes, expanded.sharedStrokes);
+                        this.motionTracks = this.normalizeMotionTracks(expanded.motionTracks || []);
+                        if (expanded.compactMotion) {
+                            [...this.motionTracks]
+                                .sort((a, b) => (a.stackIndex || 0) - (b.stackIndex || 0))
+                                .forEach((track) => this.applyMotionTrack(track));
+                        }
+                        this.clearFrameSelection(false);
+                        this.fps = this.normalizeFps(data.fps);
+                        this.syncFpsUI();
+                        this.frameIndex = 0;
+                        this.projectName = typeof data.name === 'string' && data.name.trim() ? data.name : 'Untitled';
+                        this.fileSaved = data.savedToFile === true;
+                        this.driveFile = parseDriveFile(data.driveFile);
+                        if (data.width && data.height) this.resizeCanvas(data.width, data.height);
+                        if (data.palette) { this.palette = data.palette; this.renderPalette(); }
+                        this.renderUI();
+                        this.syncProjectNameUI();
+                        this.renderCanvas();
+                        this.setSaveStatus('saved');
+                        this.syncDriveUI();
+                        return true;
                     }
-                } catch (e) { console.log('Error loading', e); }
+                } catch (e) {
+                    console.error('Error loading stored project', e);
+                    if (rawDraft !== undefined && rawDraft !== null && rawDraft !== '' && request === this.projectLoadRequest) {
+                        await this.preserveUnreadableDraft(rawDraft);
+                    }
+                }
                 return false;
             }
 
@@ -7280,11 +7538,17 @@ function preloadGoogleIdentity() {
                 const motionTracks = this.motionTracks.map((track) => ({
                     ...track,
                     baseObject: packStroke(track.baseObject),
-                    keyframes: (track.keyframes || []).map((keyframe) => ({
-                        ...keyframe,
-                        dx: roundNum(keyframe.dx, 1),
-                        dy: roundNum(keyframe.dy, 1)
-                    }))
+                    keyframes: (track.keyframes || []).map((keyframe) => {
+                        const out = {
+                            ...keyframe,
+                            dx: roundNum(keyframe.dx, 1),
+                            dy: roundNum(keyframe.dy, 1)
+                        };
+                        const ease = normalizeMotionEase(out.ease);
+                        if (ease === 'even') delete out.ease;
+                        else out.ease = ease;
+                        return out;
+                    })
                 }));
                 return {
                     version: 8,
@@ -8159,7 +8423,10 @@ function preloadGoogleIdentity() {
                 const track = this.motionTracks[0];
                 // It lands on frames 4 and 10, and is at the top of a bounce on 7 and 12.
                 [[3, 120, 386], [6, 235, 170], [9, 350, 386], [11, 440, 250]].forEach(([frame, dx, dy]) => this.setMotionTrackKeyframe(track, frame, { dx, dy }, false));
-                track.keyframes.forEach((key) => { key.interpolation = key.frame === 6 || key.frame === 11 ? 'curved' : 'straight'; });
+                track.keyframes.forEach((key) => {
+                    key.interpolation = key.frame === 6 || key.frame === 11 ? 'curved' : 'straight';
+                    key.ease = (key.frame === 0 || key.frame === 6) ? 'in' : (key.frame === 3 || key.frame === 9) ? 'out' : 'even';
+                });
                 this.applyMotionTrack(track);
                 this.history = [];
                 this.redoStack = [];
@@ -8258,6 +8525,7 @@ function preloadGoogleIdentity() {
                 modal.style.display = 'none';
                 modal.setAttribute('aria-hidden', 'true');
                 if (id === 'text-modal') this.editingTextObject = null;
+                if (id === 'notice-modal') this.noticeModalAction = null;
                 this.modalReturnFocus?.focus();
                 this.renderGuide();
             }

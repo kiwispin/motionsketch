@@ -626,6 +626,13 @@
         .motion-empty, .motion-tip { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-muted); }
         .motion-sub { margin-top: 4px; font-size: 13px; color: var(--text-muted); }
         .motion-settings .layer-option:disabled { opacity: 0.5; cursor: default; }
+        .motion-ease-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; background: var(--input-bg); border-radius: 8px; padding: 3px; }
+        .motion-ease-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; background: transparent; font: inherit; padding: 6px 6px; border-radius: 6px; font-size: 0.8rem; cursor: pointer; color: var(--text-muted); font-weight: 500; transition: all 0.2s; }
+        .motion-ease-btn:hover:not(:disabled) { color: var(--text-main); }
+        .motion-ease-btn.active { background: var(--accent-blue); color: #fff; }
+        .motion-ease-btn:disabled { opacity: 0.5; cursor: default; }
+        .motion-ease-btn svg { flex: none; }
+        .motion-ease-hint { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-muted); }
         .motion-keys { display: flex; flex-wrap: wrap; gap: 6px; }
         .motion-key-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border-panel); background: transparent; color: var(--text-main); font: inherit; font-size: 13px; cursor: pointer; }
         .motion-key-chip:hover { background: var(--btn-hover); }
@@ -1114,8 +1121,11 @@
             /* Motion's settings sit in one row: the path, then Add or Remove.
                The keys are in the timeline just below, so their list is left out. */
             .props-panel .motion-body { display: flex; align-items: center; gap: 10px; }
-            .props-panel .motion-sub, .props-panel .motion-tip, .props-panel .motion-keys { display: none; }
+            .props-panel .motion-sub, .props-panel .motion-tip, .props-panel .motion-keys, .props-panel .motion-ease-hint { display: none; }
             .props-panel .motion-body .layer-switch { width: 170px; }
+            .props-panel .motion-ease-grid { display: flex; flex: none; gap: 2px; }
+            .props-panel .motion-ease-btn { padding: 6px 8px; white-space: nowrap; }
+            .props-panel .motion-ease-btn svg { display: none; }
             .props-panel .motion-empty { white-space: nowrap; }
             .props-panel .slider-icon { display: inline-block; }
             .props-panel .color-input-wrap { width: 52px; height: 44px; }
@@ -1355,6 +1365,8 @@
             <p class="whats-new-date">Updated 14 December 2026</p>
             <h3 class="whats-new-heading">New</h3>
             <ul class="whats-new-list">
+                <li><i class="fas fa-gauge-high" aria-hidden="true"></i><div><strong>Speed up and slow down in Motion</strong>Choose <b>Steady</b>, <b>Speed up</b>, <b>Slow down</b> or <b>Both</b> for any section between Motion keys, so bounces and swings feel natural.</div></li>
+                <li><i class="fas fa-shield-alt" aria-hidden="true"></i><div><strong>Safer browser autosave</strong>If SketchMotion is open in two tabs, the older tab pauses autosave so tabs cannot overwrite each other. If a browser draft ever fails to reopen, you can download a backup instead of losing it.</div></li>
                 <li><i class="fas fa-compress" aria-hidden="true"></i><div><strong>Much smaller project files</strong>Saved animations now use the compact <b>.skm</b> format — often 10 to 20 times smaller, so saving to your computer or Google Drive is much faster. Older <b>.json</b> project files still open just as before.</div></li>
                 <li><i class="fas fa-cloud-upload-alt" aria-hidden="true"></i><div><strong>Save to Google Drive</strong>Save and open animations straight from your own <b>My Drive › SketchMotion</b> folder in the <b>File</b> menu — no separate account needed. Later saves update the same file, or use <b>Save a copy</b> for a new version.</div></li>
                 <li><i class="fas fa-border-none" aria-hidden="true"></i><div><strong>Transparent PNG frames</strong><b>Export › Transparent PNG frames ZIP</b> downloads every frame with a clear background, ready to layer over video in another editor. Frame holds are kept in both PNG ZIP exports.</div></li>
@@ -1457,6 +1469,17 @@
             <div class="modal-btns">
                 <button class="btn-ghost" onclick="app.closeModal('settings-modal')">Cancel</button>
                 <button class="btn-primary" id="settings-apply" onclick="app.applySettings()">Apply</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="notice-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="notice-modal-title" aria-describedby="notice-modal-desc" aria-hidden="true" tabindex="-1">
+        <div class="modal-box" role="document">
+            <div class="modal-title" id="notice-modal-title"></div>
+            <div class="modal-desc" id="notice-modal-desc"></div>
+            <div class="modal-btns">
+                <button type="button" class="btn-ghost" id="notice-modal-cancel" onclick="app.closeModal('notice-modal')">Not now</button>
+                <button type="button" class="btn-primary" id="notice-modal-confirm" onclick="app.confirmNoticeModal()">OK</button>
             </div>
         </div>
     </div>
@@ -1593,6 +1616,14 @@
                     <button type="button" class="layer-option" id="motion-path-straight" onclick="app.setMotionPath('straight')" aria-pressed="false" title="Straight lines between the keys">Straight</button>
                     <button type="button" class="layer-option" id="motion-path-curved" onclick="app.setMotionPath('curved')" aria-pressed="false" title="A smooth curve through the keys">Curved</button>
                 </div>
+                <div class="motion-sub" id="motion-ease-label">Speed</div>
+                <div class="motion-ease-grid" id="motion-ease-group" role="radiogroup" aria-labelledby="motion-ease-label">
+                    <button type="button" role="radio" class="motion-ease-btn" id="motion-ease-even" data-ease="even" aria-checked="false" title="The same speed all the way" onclick="app.setMotionEase('even')"><svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 10L14 2"/></svg>Steady</button>
+                    <button type="button" role="radio" class="motion-ease-btn" id="motion-ease-in" data-ease="in" aria-checked="false" title="Start slowly, then speed up" onclick="app.setMotionEase('in')"><svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 10Q11 10 14 2"/></svg>Speed up</button>
+                    <button type="button" role="radio" class="motion-ease-btn" id="motion-ease-out" data-ease="out" aria-checked="false" title="Start fast, then slow to a stop" onclick="app.setMotionEase('out')"><svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 10Q5 2 14 2"/></svg>Slow down</button>
+                    <button type="button" role="radio" class="motion-ease-btn" id="motion-ease-inout" data-ease="inout" aria-checked="false" title="Speed up, then slow to a stop" onclick="app.setMotionEase('inout')"><svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 10C9 10 7 2 14 2"/></svg>Both</button>
+                </div>
+                <p class="motion-ease-hint" id="motion-ease-hint" hidden>The same speed all the way.</p>
                 <div class="motion-sub" id="motion-keys-label" hidden>Keys</div>
                 <div class="motion-keys" id="motion-keys" role="group" aria-labelledby="motion-keys-label"></div>
                 <button type="button" class="layer-tool motion-key-action" id="motion-key-action" onclick="app.toggleMotionKeyframe()"><i class="fas fa-plus" aria-hidden="true"></i><span>Add key on this frame</span></button>
